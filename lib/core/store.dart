@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'ai.dart';
 import 'models.dart';
+import 'subtitles.dart';
 
 /// Single JSON document store in app documents dir. Deliberately simple
 /// for MVP; swap for sqlite when library grows.
@@ -18,6 +20,10 @@ class Store extends ChangeNotifier {
   String themeMode = 'system'; // system|light|dark
   String language = 'zh';
   double speed = 1.0;
+  AiConfig ai = AiConfig();
+  bool bilingualSubtitles = true;
+  // Cached subtitle lines (incl. translations) per track id, newest last.
+  Map<String, List<SubtitleLine>> subtitleCache = {};
 
   File? _file;
   bool _loaded = false;
@@ -52,6 +58,17 @@ class Store extends ChangeNotifier {
         themeMode = (j['themeMode'] as String?) ?? 'system';
         language = (j['language'] as String?) ?? 'zh';
         speed = (j['speed'] as num?)?.toDouble() ?? 1.0;
+        if (j['ai'] is Map) {
+          ai = AiConfig.fromJson(Map<String, dynamic>.from(j['ai'] as Map));
+        }
+        bilingualSubtitles = (j['bilingualSubtitles'] as bool?) ?? true;
+        subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
+            (k, v) => MapEntry(
+                k.toString(),
+                ((v as List?) ?? [])
+                    .map((e) => SubtitleLine.fromJson(
+                        Map<String, dynamic>.from(e as Map)))
+                    .toList()));
       } catch (_) {
         // Corrupt store: start clean rather than crash.
       }
@@ -72,6 +89,10 @@ class Store extends ChangeNotifier {
       'themeMode': themeMode,
       'language': language,
       'speed': speed,
+      'ai': ai.toJson(),
+      'bilingualSubtitles': bilingualSubtitles,
+      'subtitleCache': subtitleCache
+          .map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
     };
     await _file!.writeAsString(jsonEncode(j));
     notifyListeners();
@@ -81,6 +102,15 @@ class Store extends ChangeNotifier {
     recent.removeWhere((e) => e.id == t.id);
     recent.insert(0, t);
     if (recent.length > 30) recent = recent.sublist(0, 30);
+  }
+
+  void cacheSubtitles(String trackId, List<SubtitleLine> lines) {
+    subtitleCache.remove(trackId);
+    subtitleCache[trackId] = lines;
+    // Keep the store file sane: last 20 episodes' subtitles.
+    while (subtitleCache.length > 20) {
+      subtitleCache.remove(subtitleCache.keys.first);
+    }
   }
 
   void setProgress(String trackId, int sec, int? dur) {

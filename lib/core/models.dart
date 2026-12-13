@@ -1,5 +1,43 @@
 enum TrackSource { podcast, link, local, text }
 
+/// podcast:transcript reference from RSS.
+class TranscriptRef {
+  final String url;
+  final String? type; // text/srt | text/vtt | application/json
+  final String? language;
+  const TranscriptRef({required this.url, this.type, this.language});
+  Map<String, dynamic> toJson() =>
+      {'url': url, 'type': type, 'language': language};
+  factory TranscriptRef.fromJson(Map<String, dynamic> j) => TranscriptRef(
+        url: j['url'] as String,
+        type: j['type'] as String?,
+        language: j['language'] as String?,
+      );
+
+  /// Prefer timed text formats we parse best: srt > vtt > json.
+  static TranscriptRef? pick(List<TranscriptRef> refs, {String? preferLang}) {
+    if (refs.isEmpty) return null;
+    int score(TranscriptRef r) {
+      final ty = (r.type ?? '').toLowerCase();
+      var s = ty.contains('srt')
+          ? 0
+          : ty.contains('vtt')
+              ? 1
+              : ty.contains('json')
+                  ? 2
+                  : 3;
+      if (preferLang != null &&
+          r.language != null &&
+          !r.language!.toLowerCase().startsWith(preferLang)) {
+        s += 10;
+      }
+      return s;
+    }
+
+    return ([...refs]..sort((a, b) => score(a).compareTo(score(b)))).first;
+  }
+}
+
 class Track {
   final String id;
   final String title;
@@ -11,6 +49,8 @@ class Track {
   final Map<String, String> headers;
   final String? bookId; // for text chapters
   final int? chapterIndex;
+  final String? transcriptUrl;
+  final String? transcriptType;
 
   const Track({
     required this.id,
@@ -23,6 +63,8 @@ class Track {
     this.headers = const {},
     this.bookId,
     this.chapterIndex,
+    this.transcriptUrl,
+    this.transcriptType,
   });
 
   Map<String, dynamic> toJson() => {
@@ -36,6 +78,8 @@ class Track {
         'headers': headers,
         'bookId': bookId,
         'chapterIndex': chapterIndex,
+        'transcriptUrl': transcriptUrl,
+        'transcriptType': transcriptType,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -53,6 +97,8 @@ class Track {
             .map((k, v) => MapEntry(k.toString(), v.toString())),
         bookId: j['bookId'] as String?,
         chapterIndex: j['chapterIndex'] as int?,
+        transcriptUrl: j['transcriptUrl'] as String?,
+        transcriptType: j['transcriptType'] as String?,
       );
 }
 
@@ -63,6 +109,7 @@ class Episode {
   final String? artwork;
   final DateTime? published;
   final int? durationSec;
+  final List<TranscriptRef> transcripts;
   const Episode({
     required this.guid,
     required this.title,
@@ -70,6 +117,7 @@ class Episode {
     this.artwork,
     this.published,
     this.durationSec,
+    this.transcripts = const [],
   });
   Map<String, dynamic> toJson() => {
         'guid': guid,
@@ -78,6 +126,7 @@ class Episode {
         'artwork': artwork,
         'published': published?.toIso8601String(),
         'durationSec': durationSec,
+        'transcripts': transcripts.map((e) => e.toJson()).toList(),
       };
   factory Episode.fromJson(Map<String, dynamic> j) => Episode(
         guid: j['guid'] as String,
@@ -88,6 +137,10 @@ class Episode {
             ? null
             : DateTime.tryParse(j['published'] as String),
         durationSec: j['durationSec'] as int?,
+        transcripts: ((j['transcripts'] as List?) ?? [])
+            .map((e) =>
+                TranscriptRef.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 }
 

@@ -138,3 +138,5 @@ ${'正文三。' * 100}
     });
   });
 }
+
+// v0.2.0 additions are in test/v020_test.dart

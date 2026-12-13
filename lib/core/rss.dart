@@ -2,18 +2,24 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import 'models.dart';
+import 'text_decode.dart';
 
 /// Podcast RSS parsing (open feeds incl. Xiaoyuzhou-style) + OPML.
 class Rss {
   static Future<Subscription> fetch(String feedUrl) async {
     final res = await http.get(Uri.parse(feedUrl), headers: {
-      'User-Agent': 'Earstash/0.1 (podcast client)',
+      'User-Agent': 'Earstash/0.2 (podcast client)',
       'Accept': 'application/rss+xml, application/xml, text/xml',
     }).timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       throw Exception('Feed HTTP ${res.statusCode}');
     }
-    return parse(feedUrl, res.body);
+    // Decode from bytes: res.body falls back to latin1 when the CDN
+    // omits charset, which mangled UTF-8 titles (Isnâ€™t).
+    return parse(
+        feedUrl,
+        TextDecode.decodeBytes(res.bodyBytes,
+            contentType: res.headers['content-type']));
   }
 
   static Subscription parse(String feedUrl, String body) {
@@ -31,7 +37,7 @@ class Rss {
       return null;
     }
 
-    final title = textOf(channel, 'title') ?? feedUrl;
+    final title = TextDecode.repair(textOf(channel, 'title') ?? feedUrl);
     final artwork = itunesImage(channel) ??
         channel
             .findElements('image')
@@ -47,13 +53,24 @@ class Rss {
       if (url == null || url.isEmpty) continue;
       final type = enclosure?.getAttribute('type') ?? '';
       if (type.isNotEmpty && !type.startsWith('audio')) continue;
+      final transcripts = <TranscriptRef>[
+        for (final e in item.childElements)
+          if (e.name.local == 'transcript' &&
+              (e.getAttribute('url') ?? '').isNotEmpty)
+            TranscriptRef(
+              url: e.getAttribute('url')!,
+              type: e.getAttribute('type'),
+              language: e.getAttribute('language'),
+            ),
+      ];
       episodes.add(Episode(
         guid: textOf(item, 'guid') ?? url,
-        title: textOf(item, 'title') ?? 'Untitled',
+        title: TextDecode.repair(textOf(item, 'title') ?? 'Untitled'),
         audioUrl: url,
         artwork: itunesImage(item) ?? artwork,
         published: _parseDate(textOf(item, 'pubDate')),
         durationSec: _parseDuration(_itunesText(item, 'duration')),
+        transcripts: transcripts,
       ));
     }
     return Subscription(

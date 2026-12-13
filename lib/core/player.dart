@@ -71,6 +71,12 @@ class PlayerController extends ChangeNotifier {
   EarHandler? handler;
   List<Track> queue = [];
   int index = -1;
+  // Honest queue accounting when the source list is huge (e.g. a
+  // 3066-episode feed): we queue a window, and say so.
+  int queueTotal = 0;
+  int queueOffset = 0;
+  static const queueCap = 100;
+  bool get queueCapped => queueTotal > queue.length;
   Timer? _sleepTimer;
   int? sleepMinutes;
   Timer? _progressTimer;
@@ -115,8 +121,23 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> playTracks(List<Track> tracks, int start,
       {bool resume = true}) async {
-    queue = tracks;
-    index = start;
+    queueTotal = tracks.length;
+    if (tracks.length > queueCap) {
+      // Window around the tapped episode: a little history, mostly
+      // what's next. The full list stays in the subscription.
+      var begin = start - 10;
+      if (begin < 0) begin = 0;
+      if (begin + queueCap > tracks.length) {
+        begin = tracks.length - queueCap;
+      }
+      queueOffset = begin;
+      queue = tracks.sublist(begin, begin + queueCap);
+      index = start - begin;
+    } else {
+      queueOffset = 0;
+      queue = tracks;
+      index = start;
+    }
     await _startCurrent(resume: resume);
   }
 

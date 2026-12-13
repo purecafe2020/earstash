@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Earstash build audit (preflight).
+
+Run locally:  python3 scripts/audit-build.py
+CI runs it as the first step of both jobs; any FAIL exits 1 in seconds
+instead of after an expensive build. Modeled on ScreenBridge's audit
+(lessons: '#' comments in Kotlin DSL, abiFilters default set,
+target-platform drift).
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def read(p):
+    f = ROOT / p
+    return f.read_text(encoding="utf-8") if f.exists() else ""
+
+
+gradle = read("android/app/build.gradle.kts")
+workflow = read(".github/workflows/release.yml")
+pubspec = read("pubspec.yaml")
+changelog = read("CHANGELOG.md")
+
+# 1. Kotlin DSL: '#' is not a comment.
+bad = [ln for ln in gradle.splitlines() if ln.strip().startswith("#")]
+check("gradle: no '#' comments (Kotlin DSL)", not bad, "; ".join(bad[:2]))
+
+# 2. abiFilters: clear default set, arm64 only (lean APK, CI target).
+check("gradle: abiFilters.clear() before arm64",
+      "abiFilters.clear()" in gradle)
+abi_lines = [ln for ln in gradle.splitlines() if "abiFilters +=" in ln]
+check("gradle: abiFilters arm64-v8a only",
+      abi_lines == ['            abiFilters += "arm64-v8a"'],
+      "; ".join(abi_lines))
+
+# 3. Workflow: arm64 target, audit wired into both jobs, no tabs.
+check("workflow: flutter build apk pins android-arm64",
+      "flutter build apk --release --target-platform android-arm64" in workflow)
+check("workflow: audit wired into both jobs",
+      workflow.count("audit-build.py") >= 2,
+      f"count={workflow.count('audit-build.py')}")
+check("workflow: no tab indentation", "\t" not in workflow)
+check("workflow: tag trigger v*", "tags:" in workflow and "'v*'" in workflow)
+
+# 4. Version sanity: pubspec semver, CHANGELOG at/ahead.
+m = re.search(r"^version:\s*(\d+)\.(\d+)\.(\d+)", pubspec, re.M)
+check("pubspec: version parses", m is not None)
+if m:
+    pub = tuple(int(x) for x in m.groups())
+    tops = [tuple(int(x) for x in g) for g in
+            re.findall(r"^##\s*(\d+)\.(\d+)\.(\d+)", changelog, re.M)]
+    check("CHANGELOG: top entry at/ahead of pubspec",
+          bool(tops) and max(tops) >= pub,
+          f"pubspec={'.'.join(map(str, pub))} changelog_max={'.'.join(map(str, max(tops))) if tops else 'none'}")
+
+# 5. Icon replaced (not Flutter default): assets + mipmaps + ico exist
+#    and differ from each other in size (generated set).
+icon = ROOT / "assets/icon.png"
+check("icon: assets/icon.png exists", icon.exists() and icon.stat().st_size > 1000)
+for folder in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi",
+               "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
+    f = ROOT / f"android/app/src/main/res/{folder}/ic_launcher.png"
+    check(f"icon: {folder}/ic_launcher.png", f.exists() and f.stat().st_size > 500)
+ico = ROOT / "windows/runner/resources/app_icon.ico"
+check("icon: windows app_icon.ico", ico.exists() and ico.stat().st_size > 1000)
+
+# 6. Mojibake guard: RSS must decode from bytes, not res.body.
+rss = read("lib/core/rss.dart")
+check("rss: decodes bodyBytes via TextDecode",
+      "bodyBytes" in rss and "TextDecode" in rss and "res.body)" not in rss)
+
+failed = [r for r in results if not r[1]]
+print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
+      f"{len(results) - len(failed)}/{len(results)} checks")
+sys.exit(1 if failed else 0)

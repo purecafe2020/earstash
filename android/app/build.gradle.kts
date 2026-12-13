@@ -30,6 +30,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Lean APK: arm64 only (CI also --target-platform android-arm64).
+        // clear() first: the default set would otherwise add armeabi-v7a.
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // Optional release signing: CI restores key.properties + signing/earstash.jks

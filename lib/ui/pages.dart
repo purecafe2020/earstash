@@ -20,17 +20,20 @@ class PodcastPage extends StatefulWidget {
 class _PodcastPageState extends State<PodcastPage> {
   bool _busy = false;
 
-  List<Track> get _tracks => widget.sub.episodes
-      .map((e) => Track(
-            id: 'pod:${e.guid}',
-            title: e.title,
-            subtitle: widget.sub.title,
-            uri: e.audioUrl,
-            artwork: e.artwork ?? widget.sub.artwork,
-            source: TrackSource.podcast,
-            durationSec: e.durationSec,
-          ))
-      .toList();
+  List<Track> get _tracks => widget.sub.episodes.map((e) {
+        final tr = TranscriptRef.pick(e.transcripts, preferLang: L.lang);
+        return Track(
+          id: 'pod:${e.guid}',
+          title: e.title,
+          subtitle: widget.sub.title,
+          uri: e.audioUrl,
+          artwork: e.artwork ?? widget.sub.artwork,
+          source: TrackSource.podcast,
+          durationSec: e.durationSec,
+          transcriptUrl: tr?.url,
+          transcriptType: tr?.type,
+        );
+      }).toList();
 
   Future<void> _refresh() async {
     setState(() => _busy = true);

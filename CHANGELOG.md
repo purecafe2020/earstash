@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 — Subtitles + AI translation (2026-12-13)
+
+- Fix title mojibake (Isnâ€™t): feeds decoded from raw bytes
+  (BOM > XML declaration > HTTP charset > UTF-8) instead of
+  package:http's latin1 fallback; double-encoded UTF-8 repaired.
+- Queue cap: huge feeds (3000+ episodes) queue a 100-episode window
+  around the tapped episode; queue label shows n/total honestly.
+- Subtitles layer 1 (free): podcast:transcript tags (SRT/VTT/JSON)
+  parsed, synced highlight + auto-scroll in player, tap line to seek.
+- Subtitles layer 2/3 (BYO key): Whisper-compatible AI transcription
+  (25 MB upload cap stated honestly) and chat-model AI translation
+  with bilingual toggle; endpoint/key/models in Settings, stored
+  locally only, costs bill to the user's provider, no markup.
+  Subtitle lines + translations cached per episode (last 20).
+- New Earstash icon (ear + waveform, neutral) for Android/Windows.
+- Build audit scripts/audit-build.py wired as CI preflight (both jobs).
+
 ## 0.1.0 — MVP skeleton (2026-12-13)
 
 - Design system: neutral dual theme (light default #F7F7F5 / dark
