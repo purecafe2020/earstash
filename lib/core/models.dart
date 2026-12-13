@@ -1,0 +1,197 @@
+enum TrackSource { podcast, link, local, text }
+
+class Track {
+  final String id;
+  final String title;
+  final String subtitle;
+  final String uri; // http(s) URL or file path; empty for text chapters
+  final String? artwork;
+  final TrackSource source;
+  final int? durationSec;
+  final Map<String, String> headers;
+  final String? bookId; // for text chapters
+  final int? chapterIndex;
+
+  const Track({
+    required this.id,
+    required this.title,
+    this.subtitle = '',
+    required this.uri,
+    this.artwork,
+    required this.source,
+    this.durationSec,
+    this.headers = const {},
+    this.bookId,
+    this.chapterIndex,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'subtitle': subtitle,
+        'uri': uri,
+        'artwork': artwork,
+        'source': source.name,
+        'durationSec': durationSec,
+        'headers': headers,
+        'bookId': bookId,
+        'chapterIndex': chapterIndex,
+      };
+
+  factory Track.fromJson(Map<String, dynamic> j) => Track(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        subtitle: (j['subtitle'] as String?) ?? '',
+        uri: j['uri'] as String,
+        artwork: j['artwork'] as String?,
+        source: TrackSource.values.firstWhere(
+          (e) => e.name == j['source'],
+          orElse: () => TrackSource.local,
+        ),
+        durationSec: j['durationSec'] as int?,
+        headers: ((j['headers'] as Map?) ?? {})
+            .map((k, v) => MapEntry(k.toString(), v.toString())),
+        bookId: j['bookId'] as String?,
+        chapterIndex: j['chapterIndex'] as int?,
+      );
+}
+
+class Episode {
+  final String guid;
+  final String title;
+  final String audioUrl;
+  final String? artwork;
+  final DateTime? published;
+  final int? durationSec;
+  const Episode({
+    required this.guid,
+    required this.title,
+    required this.audioUrl,
+    this.artwork,
+    this.published,
+    this.durationSec,
+  });
+  Map<String, dynamic> toJson() => {
+        'guid': guid,
+        'title': title,
+        'audioUrl': audioUrl,
+        'artwork': artwork,
+        'published': published?.toIso8601String(),
+        'durationSec': durationSec,
+      };
+  factory Episode.fromJson(Map<String, dynamic> j) => Episode(
+        guid: j['guid'] as String,
+        title: j['title'] as String,
+        audioUrl: j['audioUrl'] as String,
+        artwork: j['artwork'] as String?,
+        published: j['published'] == null
+            ? null
+            : DateTime.tryParse(j['published'] as String),
+        durationSec: j['durationSec'] as int?,
+      );
+}
+
+class Subscription {
+  final String feedUrl;
+  String title;
+  String? artwork;
+  List<Episode> episodes;
+  Subscription({
+    required this.feedUrl,
+    required this.title,
+    this.artwork,
+    this.episodes = const [],
+  });
+  Map<String, dynamic> toJson() => {
+        'feedUrl': feedUrl,
+        'title': title,
+        'artwork': artwork,
+        'episodes': episodes.map((e) => e.toJson()).toList(),
+      };
+  factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
+        feedUrl: j['feedUrl'] as String,
+        title: j['title'] as String,
+        artwork: j['artwork'] as String?,
+        episodes: ((j['episodes'] as List?) ?? [])
+            .map((e) => Episode.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
+}
+
+class Playlist {
+  final String id;
+  String name;
+  List<Track> tracks;
+  Playlist({required this.id, required this.name, this.tracks = const []});
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'tracks': tracks.map((e) => e.toJson()).toList(),
+      };
+  factory Playlist.fromJson(Map<String, dynamic> j) => Playlist(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        tracks: ((j['tracks'] as List?) ?? [])
+            .map((e) => Track.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
+}
+
+class TextBook {
+  final String id;
+  final String title;
+  final List<String> chapterTitles;
+  final List<String> chapterTexts;
+  const TextBook({
+    required this.id,
+    required this.title,
+    required this.chapterTitles,
+    required this.chapterTexts,
+  });
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'chapterTitles': chapterTitles,
+        'chapterTexts': chapterTexts,
+      };
+  factory TextBook.fromJson(Map<String, dynamic> j) => TextBook(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        chapterTitles:
+            ((j['chapterTitles'] as List?) ?? []).map((e) => '$e').toList(),
+        chapterTexts:
+            ((j['chapterTexts'] as List?) ?? []).map((e) => '$e').toList(),
+      );
+}
+
+/// Playback progress: seconds into track, or chapter+chunk for text.
+class Progress {
+  final String trackId;
+  final int positionSec;
+  final int? durationSec;
+  final DateTime updated;
+  const Progress({
+    required this.trackId,
+    required this.positionSec,
+    this.durationSec,
+    required this.updated,
+  });
+  double get fraction => (durationSec == null || durationSec == 0)
+      ? 0
+      : (positionSec / durationSec!).clamp(0, 1);
+  bool get finished =>
+      durationSec != null && durationSec! > 0 && positionSec >= durationSec! - 5;
+  Map<String, dynamic> toJson() => {
+        'trackId': trackId,
+        'positionSec': positionSec,
+        'durationSec': durationSec,
+        'updated': updated.toIso8601String(),
+      };
+  factory Progress.fromJson(Map<String, dynamic> j) => Progress(
+        trackId: j['trackId'] as String,
+        positionSec: j['positionSec'] as int,
+        durationSec: j['durationSec'] as int?,
+        updated: DateTime.tryParse(j['updated'] as String? ?? '') ??
+            DateTime.now(),
+      );
+}
