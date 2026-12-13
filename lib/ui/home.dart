@@ -1,0 +1,519 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/i18n.dart';
+import '../core/link_resolver.dart';
+import '../core/models.dart';
+import '../core/rss.dart';
+import '../main.dart';
+import 'pages.dart';
+import 'player_page.dart';
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Earstash'),
+        actions: [
+          IconButton(
+            icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            onPressed: () {
+              store.themeMode = dark ? 'light' : 'dark';
+              store.save();
+            },
+          ),
+        ],
+      ),
+      body: AnimatedBuilder(
+        animation: Listenable.merge([store, player]),
+        builder: (context, _) => Column(
+          children: [
+            Expanded(
+              child: switch (_tab) {
+                0 => const _HomeTab(),
+                1 => const _LibraryTab(),
+                _ => const _SettingsTab(),
+              },
+            ),
+            if (player.current != null) const MiniPlayer(),
+          ],
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: [
+          NavigationDestination(
+              icon: const Icon(Icons.home_outlined), label: L.t('home')),
+          NavigationDestination(
+              icon: const Icon(Icons.library_music_outlined),
+              label: L.t('library')),
+          NavigationDestination(
+              icon: const Icon(Icons.settings_outlined),
+              label: L.t('settings')),
+        ],
+      ),
+    );
+  }
+}
+
+class MiniPlayer extends StatelessWidget {
+  const MiniPlayer({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final t = player.current!;
+    return Material(
+      color: Theme.of(context).cardColor,
+      child: ListTile(
+        leading: const Icon(Icons.graphic_eq),
+        title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(t.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: IconButton(
+          icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
+          onPressed: player.toggle,
+        ),
+        onTap: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const PlayerPage())),
+      ),
+    );
+  }
+}
+
+class _HomeTab extends StatefulWidget {
+  const _HomeTab();
+  @override
+  State<_HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<_HomeTab> {
+  final _ctrl = TextEditingController();
+  bool _busy = false;
+
+  Future<void> _go() async {
+    final input = _ctrl.text.trim();
+    if (input.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      if (LinkResolver.looksLikeFeed(input) &&
+          !input.contains('bilibili') &&
+          !input.contains('youtube')) {
+        final sub = await Rss.fetch(input);
+        store.subscriptions
+            .removeWhere((s) => s.feedUrl == sub.feedUrl);
+        store.subscriptions.insert(0, sub);
+        await store.save();
+        if (mounted) {
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+        }
+      } else {
+        final track = await LinkResolver.resolve(input);
+        await player.playTracks([track], 0);
+        if (mounted) {
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const PlayerPage()));
+        }
+      }
+      _ctrl.clear();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(L.t('tagline'),
+            style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                decoration: InputDecoration(hintText: L.t('paste_hint')),
+                onSubmitted: (_) => _go(),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.content_paste),
+              tooltip: L.t('paste'),
+              onPressed: () async {
+                final d = await Clipboard.getData(Clipboard.kTextPlain);
+                if (d?.text != null) _ctrl.text = d!.text!;
+              },
+            ),
+            FilledButton(
+              onPressed: _busy ? null : _go,
+              child: Text(_busy ? '…' : L.t('go')),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(L.t('text_listen')),
+            subtitle: Text(L.t('text_listen_sub')),
+            trailing: const Chip(label: Text('Pro')),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const TextBookPage())),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _section(context, L.t('continue')),
+        if (store.recent.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_continue'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        for (final t in store.recent.take(8))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: _art(t.artwork),
+            title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(_progressLabel(t),
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: const Icon(Icons.play_arrow),
+            onTap: () => player.playTracks([t], 0),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('subscriptions'))),
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: L.t('add_feed'),
+              onPressed: () => _addFeed(context),
+            ),
+          ],
+        ),
+        if (store.subscriptions.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_subs'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        for (final s in store.subscriptions)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: _art(s.artwork),
+            title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${s.episodes.length} ${L.t('episodes')}'),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
+          ),
+        const SizedBox(height: 16),
+        _section(context, L.t('playlists')),
+        for (final p in store.playlists)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.queue_music),
+            title: Text(p.name),
+            subtitle: Text('${p.tracks.length}'),
+            onTap: () {
+              if (p.tracks.isNotEmpty) player.playTracks(p.tracks, 0);
+            },
+          ),
+      ],
+    );
+  }
+
+  String _progressLabel(Track t) {
+    final p = store.progress[t.id];
+    if (p == null || p.durationSec == null) return t.subtitle;
+    final left = ((p.durationSec! - p.positionSec) / 60).ceil();
+    return '${t.subtitle} · $left ${L.t('minutes')} ${L.t('left')}';
+  }
+
+  Future<void> _addFeed(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L.t('add_feed')),
+        content: TextField(
+            controller: ctrl,
+            decoration: InputDecoration(hintText: L.t('feed_hint'))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+              child: Text(L.t('subscribe'))),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty) return;
+    try {
+      final sub = await Rss.fetch(url);
+      store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
+      store.subscriptions.insert(0, sub);
+      await store.save();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+}
+
+Widget _section(BuildContext context, String s) => Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(s, style: Theme.of(context).textTheme.titleMedium),
+    );
+
+Widget _art(String? url) {
+  if (url == null || url.isEmpty) {
+    return const CircleAvatar(child: Icon(Icons.podcasts, size: 18));
+  }
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: Image.network(url,
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const CircleAvatar(child: Icon(Icons.podcasts, size: 18))),
+  );
+}
+
+class _LibraryTab extends StatelessWidget {
+  const _LibraryTab();
+
+  static const _audioExt = {
+    'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wav', 'm4b'
+  };
+
+  Future<void> _importFiles(BuildContext context) async {
+    final res = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: _audioExt.toList(),
+    );
+    for (final f in res) {
+      if (f.path == null) continue;
+      store.localTracks.add(Track(
+        id: 'local:${f.path}',
+        title: f.name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+        subtitle: L.t('local_files'),
+        uri: f.path!,
+        source: TrackSource.local,
+      ));
+    }
+    await store.save();
+  }
+
+  Future<void> _importFolder(BuildContext context) async {
+    final dirUri = await FilePicker.pickDirectory();
+    if (dirUri == null || dirUri.scheme != 'file') return;
+    final dir = dirUri.toFilePath();
+    final files = Directory(dir)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) =>
+            _audioExt.contains(f.path.split('.').last.toLowerCase()))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final f in files) {
+      final name = f.uri.pathSegments.last;
+      store.localTracks.add(Track(
+        id: 'local:${f.path}',
+        title: name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+        subtitle: dir.split(Platform.pathSeparator).last,
+        uri: f.path,
+        source: TrackSource.local,
+      ));
+    }
+    await store.save();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => _importFiles(context),
+                icon: const Icon(Icons.audio_file_outlined),
+                label: Text(L.t('import_files')),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _importFolder(context),
+                icon: const Icon(Icons.folder_open_outlined),
+                label: Text(L.t('import_folder')),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _section(context, L.t('local_files')),
+        if (store.localTracks.isEmpty && store.books.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_library'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        for (var i = 0; i < store.localTracks.length; i++)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.music_note_outlined),
+            title: Text(store.localTracks[i].title,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(store.localTracks[i].subtitle),
+            onTap: () => player.playTracks(store.localTracks, i),
+          ),
+        if (store.books.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _section(context, L.t('text_listen')),
+          for (final b in store.books)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.menu_book_outlined),
+              title: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle:
+                  Text('${b.chapterTitles.length} ${L.t('chapters')}'),
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => BookPage(book: b))),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SettingsTab extends StatelessWidget {
+  const _SettingsTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.workspace_premium_outlined),
+            title: Text(L.t('pro')),
+            subtitle: Text(L.t('pro_sub')),
+            trailing: Text(L.t('buy')),
+            onTap: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => const ProPage())),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _section(context, L.t('appearance')),
+        SegmentedButton<String>(
+          segments: [
+            ButtonSegment(value: 'system', label: Text(L.t('theme_system'))),
+            ButtonSegment(value: 'light', label: Text(L.t('theme_light'))),
+            ButtonSegment(value: 'dark', label: Text(L.t('theme_dark'))),
+          ],
+          selected: {store.themeMode},
+          onSelectionChanged: (s) {
+            store.themeMode = s.first;
+            store.save();
+          },
+        ),
+        const SizedBox(height: 16),
+        _section(context, L.t('language')),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'zh', label: Text('中文')),
+            ButtonSegment(value: 'en', label: Text('English')),
+          ],
+          selected: {store.language},
+          onSelectionChanged: (s) {
+            store.language = s.first;
+            L.lang = s.first;
+            store.save();
+          },
+        ),
+        const SizedBox(height: 16),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.upload_file_outlined),
+          title: Text(L.t('opml_import')),
+          onTap: () => _importOpml(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.download_outlined),
+          title: Text(L.t('opml_export')),
+          onTap: () => _exportOpml(context),
+        ),
+        const Divider(),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(L.t('about')),
+          subtitle: const Text('Earstash 0.1.0 · lnjianlong.com'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _importOpml(BuildContext context) async {
+    final res = await FilePicker.pickFile(
+        type: FileType.custom, allowedExtensions: ['opml', 'xml']);
+    final path = res?.path;
+    if (path == null) return;
+    try {
+      final entries = Opml.parse(await File(path).readAsString());
+      var added = 0;
+      for (final e in entries) {
+        if (store.subscriptions.any((s) => s.feedUrl == e.feedUrl)) continue;
+        store.subscriptions
+            .add(Subscription(feedUrl: e.feedUrl, title: e.title));
+        added++;
+      }
+      await store.save();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('OPML: +$added')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
+  Future<void> _exportOpml(BuildContext context) async {
+    final path = await FilePicker.saveFile(
+      dialogTitle: L.t('opml_export'),
+      fileName: 'earstash-subscriptions.opml',
+      bytes: Uint8List.fromList(Opml.export(store.subscriptions).codeUnits),
+    );
+    if (path != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$path')));
+    }
+  }
+}

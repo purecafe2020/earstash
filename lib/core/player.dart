@@ -1,0 +1,308 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:just_audio/just_audio.dart';
+
+import 'models.dart';
+import 'store.dart';
+
+/// Screen-off playback: just_audio (lean, audio-only; no video libs)
+/// behind audio_service for notification/lock-screen controls.
+class EarHandler extends BaseAudioHandler with SeekHandler {
+  final AudioPlayer player = AudioPlayer();
+  EarHandler() {
+    player.playbackEventStream.listen(_broadcast);
+    player.durationStream.listen((d) {
+      final item = mediaItem.value;
+      if (item != null && d != null) {
+        mediaItem.add(item.copyWith(duration: d));
+      }
+    });
+  }
+
+  void _broadcast(PlaybackEvent event) {
+    playbackState.add(playbackState.value.copyWith(
+      controls: [
+        MediaControl.skipToPrevious,
+        if (player.playing) MediaControl.pause else MediaControl.play,
+        MediaControl.skipToNext,
+      ],
+      systemActions: const {MediaAction.seek},
+      androidCompactActionIndices: const [0, 1, 2],
+      processingState: const {
+        ProcessingState.idle: AudioProcessingState.idle,
+        ProcessingState.loading: AudioProcessingState.loading,
+        ProcessingState.buffering: AudioProcessingState.buffering,
+        ProcessingState.ready: AudioProcessingState.ready,
+        ProcessingState.completed: AudioProcessingState.completed,
+      }[player.processingState]!,
+      playing: player.playing,
+      updatePosition: player.position,
+      bufferedPosition: player.bufferedPosition,
+      speed: player.speed,
+      queueIndex: event.currentIndex,
+    ));
+  }
+
+  @override
+  Future<void> play() => player.play();
+  @override
+  Future<void> pause() => player.pause();
+  @override
+  Future<void> seek(Duration position) => player.seek(position);
+  @override
+  Future<void> stop() async {
+    await player.stop();
+    await super.stop();
+  }
+
+  @override
+  Future<void> skipToNext() => player.seekToNext();
+  @override
+  Future<void> skipToPrevious() => player.seekToPrevious();
+  @override
+  Future<void> setSpeed(double speed) => player.setSpeed(speed);
+}
+
+class PlayerController extends ChangeNotifier {
+  final Store store;
+  EarHandler? handler;
+  List<Track> queue = [];
+  int index = -1;
+  Timer? _sleepTimer;
+  int? sleepMinutes;
+  Timer? _progressTimer;
+
+  // TTS state
+  final FlutterTts _tts = FlutterTts();
+  TextBook? ttsBook;
+  int ttsChapter = 0;
+  bool ttsPlaying = false;
+  int _ttsChunk = 0;
+  List<String> _ttsChunks = [];
+
+  PlayerController(this.store);
+
+  AudioPlayer get _p => handler!.player;
+  Track? get current =>
+      (index >= 0 && index < queue.length) ? queue[index] : null;
+  bool get isTts => current?.source == TrackSource.text;
+  bool get playing => isTts ? ttsPlaying : (handler?.player.playing ?? false);
+
+  Future<void> init() async {
+    handler = await AudioService.init(
+      builder: () => EarHandler(),
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'com.lnjianlong.earstash.audio',
+        androidNotificationChannelName: 'Earstash playback',
+        androidNotificationOngoing: true,
+        androidStopForegroundOnPause: true,
+      ),
+    );
+    _p.processingStateStream.listen((s) {
+      if (s == ProcessingState.completed) _onCompleted();
+    });
+    _p.playingStream.listen((_) => notifyListeners());
+    _p.positionStream.listen((_) => notifyListeners());
+    await _tts.setSpeechRate(0.5);
+    _tts.setCompletionHandler(_onTtsChunkDone);
+    _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _saveProgress();
+    });
+  }
+
+  Future<void> playTracks(List<Track> tracks, int start,
+      {bool resume = true}) async {
+    queue = tracks;
+    index = start;
+    await _startCurrent(resume: resume);
+  }
+
+  Future<void> _startCurrent({bool resume = true}) async {
+    final t = current;
+    if (t == null) return;
+    store.touchRecent(t);
+    if (t.source == TrackSource.text) {
+      await handler?.pause();
+      final book = store.books.where((b) => b.id == t.bookId).firstOrNull;
+      if (book == null) return;
+      ttsBook = book;
+      ttsChapter = t.chapterIndex ?? 0;
+      _ttsChunks = _chunk(book.chapterTexts[ttsChapter]);
+      _ttsChunk = 0;
+      if (resume) {
+        final p = store.progress[t.id];
+        if (p != null) _ttsChunk = p.positionSec.clamp(0, _ttsChunks.length - 1);
+      }
+      await _speakChunk();
+    } else {
+      await _tts.stop();
+      ttsPlaying = false;
+      final isFile = !t.uri.startsWith('http');
+      final source = isFile
+          ? AudioSource.file(t.uri)
+          : AudioSource.uri(Uri.parse(t.uri), headers: t.headers);
+      handler!.mediaItem.add(MediaItem(
+        id: t.id,
+        title: t.title,
+        artist: t.subtitle,
+        artUri: t.artwork == null ? null : Uri.tryParse(t.artwork!),
+        duration: t.durationSec == null
+            ? null
+            : Duration(seconds: t.durationSec!),
+      ));
+      await _p.setAudioSource(source);
+      await _p.setSpeed(store.speed);
+      if (resume) {
+        final p = store.progress[t.id];
+        if (p != null && !p.finished && p.positionSec > 3) {
+          await _p.seek(Duration(seconds: p.positionSec));
+        }
+      }
+      await handler!.play();
+    }
+    await store.save();
+    notifyListeners();
+  }
+
+  List<String> _chunk(String text) {
+    // Sentence-ish chunks so pause/resume granularity is sane.
+    final parts = text
+        .split(RegExp(r'(?<=[。！？.!?…])\s*'))
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final out = <String>[];
+    var buf = '';
+    for (final p in parts) {
+      if (buf.length + p.length > 180 && buf.isNotEmpty) {
+        out.add(buf);
+        buf = '';
+      }
+      buf += p;
+    }
+    if (buf.isNotEmpty) out.add(buf);
+    return out.isEmpty ? [text] : out;
+  }
+
+  Future<void> _speakChunk() async {
+    if (_ttsChunk >= _ttsChunks.length) {
+      await next();
+      return;
+    }
+    ttsPlaying = true;
+    notifyListeners();
+    await _tts.setLanguage(
+        RegExp(r'[\u4e00-\u9fff]').hasMatch(_ttsChunks[_ttsChunk])
+            ? 'zh-CN'
+            : 'en-US');
+    await _tts.speak(_ttsChunks[_ttsChunk]);
+  }
+
+  void _onTtsChunkDone() {
+    if (!ttsPlaying) return;
+    _ttsChunk++;
+    _saveProgress();
+    if (_ttsChunk >= _ttsChunks.length) {
+      next();
+    } else {
+      _speakChunk();
+    }
+  }
+
+  Future<void> toggle() async {
+    if (isTts) {
+      if (ttsPlaying) {
+        ttsPlaying = false;
+        await _tts.stop();
+        _saveProgress();
+      } else {
+        await _speakChunk();
+      }
+    } else if (_p.playing) {
+      await handler!.pause();
+      _saveProgress();
+    } else {
+      await handler!.play();
+    }
+    notifyListeners();
+  }
+
+  Future<void> next() async {
+    if (index + 1 < queue.length) {
+      index++;
+      await _startCurrent(resume: false);
+    } else {
+      ttsPlaying = false;
+      await _tts.stop();
+      notifyListeners();
+    }
+  }
+
+  Future<void> previous() async {
+    if (index > 0) {
+      index--;
+      await _startCurrent(resume: false);
+    }
+  }
+
+  Future<void> seek(Duration d) async {
+    if (!isTts) await handler!.seek(d);
+  }
+
+  Future<void> setSpeed(double s) async {
+    store.speed = s;
+    await _p.setSpeed(s);
+    await _tts.setSpeechRate(0.5 * s);
+    await store.save();
+    notifyListeners();
+  }
+
+  void setSleep(int? minutes) {
+    sleepMinutes = minutes;
+    _sleepTimer?.cancel();
+    if (minutes != null) {
+      _sleepTimer = Timer(Duration(minutes: minutes), () async {
+        if (isTts) {
+          ttsPlaying = false;
+          await _tts.stop();
+        } else {
+          await handler?.pause();
+        }
+        sleepMinutes = null;
+        _saveProgress();
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  void _onCompleted() {
+    final t = current;
+    if (t != null && t.durationSec != null) {
+      store.setProgress(t.id, t.durationSec!, t.durationSec);
+    }
+    next();
+  }
+
+  void _saveProgress() {
+    final t = current;
+    if (t == null) return;
+    if (isTts) {
+      store.setProgress(t.id, _ttsChunk, _ttsChunks.length);
+    } else {
+      if (_p.processingState == ProcessingState.idle) return;
+      store.setProgress(
+          t.id, _p.position.inSeconds, _p.duration?.inSeconds ?? t.durationSec);
+    }
+    store.save();
+  }
+
+  @override
+  void dispose() {
+    _sleepTimer?.cancel();
+    _progressTimer?.cancel();
+    super.dispose();
+  }
+}
