@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — First real post-0.1.0 build (2026-12-14)
+
+- Root cause found by inspecting the shipped v0.3.0 Windows zip:
+  GitHub `main` was still at the v0.1.0 commit (e0cc0f1), so the
+  v0.2.0/v0.2.1/v0.3.0 tags rebuilt 0.1.0 code (About showed 0.1.0,
+  no preset podcasts, mojibake unfixed). This release is the first
+  to actually contain the 0.2.0-0.3.0 work plus the download link.
+- Build audit now checks appVersion matches pubspec and that the
+  updater/presets modules exist, so a stale-code build fails fast.
 
 - Settings/About now always shows the manual download/update link
   (github.com/purecafe2020/earstash/releases/latest) with open-in-browser

@@ -62,6 +62,17 @@ if m:
           bool(tops) and max(tops) >= pub,
           f"pubspec={'.'.join(map(str, pub))} changelog_max={'.'.join(map(str, max(tops))) if tops else 'none'}")
 
+# 4b. Code actually present: appVersion must match pubspec, and the
+# updater/presets modules must exist. Guards against tagging stale
+# code (v0.2.0-v0.3.0 tags rebuilt v0.1.0 because main never moved).
+updater = read("lib/core/updater.dart")
+am = re.search(r"appVersion = '(\d+\.\d+\.\d+)'", updater)
+check("updater: appVersion matches pubspec",
+      bool(am) and bool(m) and am.group(1) == ".".join(m.groups()),
+      f"appVersion={am.group(1) if am else 'missing'}")
+check("presets: lib/core/presets.dart exists with feeds",
+      "presetFeeds" in read("lib/core/presets.dart"))
+
 # 5. Icon replaced (not Flutter default): assets + mipmaps + ico exist
 #    and differ from each other in size (generated set).
 icon = ROOT / "assets/icon.png"
