@@ -10,6 +10,8 @@ class L {
     'zh': {
       'app': 'Earstash',
       'tagline': '粘贴链接，熄屏听。',
+      'audio_init_failed': '音频服务初始化失败，播放暂不可用',
+      'retry': '重试',
       'home': '首页',
       'library': '书架',
       'settings': '设置',
@@ -95,6 +97,8 @@ class L {
     'en': {
       'app': 'Earstash',
       'tagline': 'Paste a link. Pocket your phone. Keep listening.',
+      'audio_init_failed': 'Audio service failed to start; playback unavailable',
+      'retry': 'Retry',
       'home': 'Home',
       'library': 'Library',
       'settings': 'Settings',

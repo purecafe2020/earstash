@@ -89,7 +89,15 @@ class PlayerController extends ChangeNotifier {
   int _ttsChunk = 0;
   List<String> _ttsChunks = [];
 
-  PlayerController(this.store);
+  /// Injectable for tests; defaults to the real audio_service init.
+  final Future<EarHandler> Function()? _audioInit;
+
+  /// Non-null when audio init failed/timed out. The UI shows this
+  /// honestly with a retry button; the app itself must still open.
+  String? initError;
+  bool get audioReady => handler != null;
+
+  PlayerController(this.store, {this._audioInit});
 
   AudioPlayer get _p => handler!.player;
   Track? get current =>
@@ -97,27 +105,48 @@ class PlayerController extends ChangeNotifier {
   bool get isTts => current?.source == TrackSource.text;
   bool get playing => isTts ? ttsPlaying : (handler?.player.playing ?? false);
 
+  /// Never throws and never hangs startup: audio_service / TTS init
+  /// are time-boxed; failure lands in [initError] for the UI to show.
   Future<void> init() async {
-    handler = await AudioService.init(
-      builder: () => EarHandler(),
-      config: const AudioServiceConfig(
-        androidNotificationChannelId: 'com.lnjianlong.earstash.audio',
-        androidNotificationChannelName: 'Earstash playback',
-        androidNotificationOngoing: true,
-        androidStopForegroundOnPause: true,
-      ),
-    );
+    if (handler != null) return;
+    try {
+      handler = await (_audioInit?.call() ??
+              AudioService.init(
+                builder: () => EarHandler(),
+                config: const AudioServiceConfig(
+                  androidNotificationChannelId:
+                      'com.lnjianlong.earstash.audio',
+                  androidNotificationChannelName: 'Earstash playback',
+                  androidNotificationOngoing: true,
+                  androidStopForegroundOnPause: true,
+                ),
+              ))
+          .timeout(const Duration(seconds: 10));
+      initError = null;
+    } catch (e) {
+      handler = null;
+      initError = '$e';
+      notifyListeners();
+      return;
+    }
     _p.processingStateStream.listen((s) {
       if (s == ProcessingState.completed) _onCompleted();
     });
     _p.playingStream.listen((_) => notifyListeners());
     _p.positionStream.listen((_) => notifyListeners());
-    await _tts.setSpeechRate(0.5);
+    try {
+      // No TTS engine on some Android devices: don't let it block.
+      await _tts.setSpeechRate(0.5).timeout(const Duration(seconds: 5));
+    } catch (_) {}
     _tts.setCompletionHandler(_onTtsChunkDone);
+    _progressTimer?.cancel();
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _saveProgress();
     });
+    notifyListeners();
   }
+
+  Future<void> retryInit() => init();
 
   Future<void> playTracks(List<Track> tracks, int start,
       {bool resume = true}) async {
@@ -159,6 +188,15 @@ class PlayerController extends ChangeNotifier {
       }
       await _speakChunk();
     } else {
+      if (handler == null) {
+        // Audio not ready (init failed/still running): try once more,
+        // then surface the error instead of crashing on handler!.
+        await init();
+        if (handler == null) {
+          notifyListeners();
+          return;
+        }
+      }
       await _tts.stop();
       ttsPlaying = false;
       final isFile = !t.uri.startsWith('http');
@@ -241,6 +279,9 @@ class PlayerController extends ChangeNotifier {
       } else {
         await _speakChunk();
       }
+    } else if (handler == null) {
+      await init();
+      if (handler != null) await handler!.play();
     } else if (_p.playing) {
       await handler!.pause();
       _saveProgress();
@@ -269,12 +310,12 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> seek(Duration d) async {
-    if (!isTts) await handler!.seek(d);
+    if (!isTts) await handler?.seek(d);
   }
 
   Future<void> setSpeed(double s) async {
     store.speed = s;
-    await _p.setSpeed(s);
+    if (handler != null) await _p.setSpeed(s);
     await _tts.setSpeechRate(0.5 * s);
     await store.save();
     notifyListeners();
@@ -313,6 +354,7 @@ class PlayerController extends ChangeNotifier {
     if (isTts) {
       store.setProgress(t.id, _ttsChunk, _ttsChunks.length);
     } else {
+      if (handler == null) return;
       if (_p.processingState == ProcessingState.idle) return;
       store.setProgress(
           t.id, _p.position.inSeconds, _p.duration?.inSeconds ?? t.durationSec);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1 — Android startup fix (2026-12-14)
+
+- Fix Android stuck on splash screen: MainActivity now extends
+  audio_service's AudioServiceActivity (shared FlutterEngine), as
+  required by audio_service; a plain FlutterActivity made
+  AudioService.init() throw on Android before runApp.
+- Startup is non-blocking: runApp first, store/audio init in the
+  background with timeouts; init failure shows an honest in-app
+  error banner with retry instead of a hung launch screen.
+- Build audit gains Android startup checks (activity class,
+  manifest service/receiver/permissions, runApp-before-init).
+
 ## 0.2.0 — Subtitles + AI translation (2026-12-13)
 
 - Fix title mojibake (Isnâ€™t): feeds decoded from raw bytes

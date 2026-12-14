@@ -78,6 +78,34 @@ rss = read("lib/core/rss.dart")
 check("rss: decodes bodyBytes via TextDecode",
       "bodyBytes" in rss and "TextDecode" in rss and "res.body)" not in rss)
 
+# 7. Android startup must not brick on splash (v0.2.0 bug):
+#    audio_service requires AudioServiceActivity (shared engine);
+#    plain FlutterActivity makes AudioService.init() throw on Android.
+activity = read(
+    "android/app/src/main/kotlin/com/lnjianlong/earstash/MainActivity.kt")
+check("android: MainActivity extends AudioServiceActivity",
+      "AudioServiceActivity" in activity
+      and ": FlutterActivity()" not in activity)
+manifest = read("android/app/src/main/AndroidManifest.xml")
+check("android: manifest AudioService service declared",
+      "com.ryanheise.audioservice.AudioService" in manifest
+      and 'android:foregroundServiceType="mediaPlayback"' in manifest)
+check("android: manifest MediaButtonReceiver declared",
+      "com.ryanheise.audioservice.MediaButtonReceiver" in manifest)
+check("android: manifest media playback permissions",
+      "FOREGROUND_SERVICE_MEDIA_PLAYBACK" in manifest
+      and "POST_NOTIFICATIONS" in manifest)
+#    runApp must come before any awaited init in main().
+main_dart = read("lib/main.dart")
+runapp_at = main_dart.find("runApp(")
+await_init_at = main_dart.find("await player.init()")
+check("startup: runApp before awaited player.init",
+      0 <= runapp_at < await_init_at,
+      f"runApp@{runapp_at} awaitInit@{await_init_at}")
+player_dart = read("lib/core/player.dart")
+check("startup: audio init time-boxed with initError surface",
+      ".timeout(" in player_dart and "initError" in player_dart)
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

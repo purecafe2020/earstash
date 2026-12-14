@@ -41,6 +41,17 @@ class _HomeShellState extends State<HomeShell> {
         animation: Listenable.merge([store, player]),
         builder: (context, _) => Column(
           children: [
+            if (player.initError != null)
+              MaterialBanner(
+                content: Text(
+                    '${L.t('audio_init_failed')}\n${player.initError}'),
+                actions: [
+                  TextButton(
+                    onPressed: player.retryInit,
+                    child: Text(L.t('retry')),
+                  ),
+                ],
+              ),
             Expanded(
               child: switch (_tab) {
                 0 => const _HomeTab(),
