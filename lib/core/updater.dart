@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'i18n.dart';
 
@@ -33,6 +34,36 @@ class Updater {
   static const String _repo = 'purecafe2020/earstash';
   static const String _api =
       'https://api.github.com/repos/$_repo/releases/latest';
+
+  /// Always-visible manual download page. Shown in Settings/About and on
+  /// manual-check failure, so users are never stuck waiting for a push
+  /// that may not arrive (throttle, network, GitHub rate limit).
+  static const String latestReleaseUrl =
+      'https://github.com/$_repo/releases/latest';
+
+  /// Copy [latestReleaseUrl] and confirm.
+  static Future<void> copyLatestReleaseUrl(BuildContext context) async {
+    await Clipboard.setData(const ClipboardData(text: latestReleaseUrl));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(L.t('update_link_copied'))));
+    }
+  }
+
+  /// Open [latestReleaseUrl] in the system browser; if that fails, copy
+  /// it instead so the user still has the link.
+  static Future<void> openLatestRelease(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(latestReleaseUrl),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      await copyLatestReleaseUrl(context);
+    }
+  }
 
   static int versionNumber(String raw) {
     final clean = raw.trim().replaceFirst(RegExp(r'^v'), '').split('+').first;
@@ -76,8 +107,7 @@ class Updater {
       notes: (body['body'] as String?) ?? '',
       url: (asset?['browser_download_url'] as String?) ?? '',
       assetName: (asset?['name'] as String?) ?? '',
-      releaseUrl: (body['html_url'] as String?) ??
-          'https://github.com/$_repo/releases/latest',
+      releaseUrl: (body['html_url'] as String?) ?? latestReleaseUrl,
     );
   }
 
@@ -97,22 +127,62 @@ class Updater {
     }
   }
 
-  /// Manual check from Settings: always reports the outcome.
-  static Future<void> checkManually(BuildContext context) async {
+  /// Manual check from Settings: always reports the outcome, and always
+  /// leaves the user with the download link — on failure a dialog shows
+  /// the error plus [latestReleaseUrl] with copy/open actions, never a
+  /// dead-end snackbar. [checker] is injectable for tests.
+  static Future<void> checkManually(BuildContext context,
+      {Future<UpdateInfo?> Function()? checker}) async {
     try {
-      final info = await check();
+      final info = await (checker ?? check)();
       if (!context.mounted) return;
       if (info == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(L.t('update_latest'))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(L.t('update_latest')),
+          action: SnackBarAction(
+            label: L.t('update_open_page'),
+            onPressed: () => openLatestRelease(context),
+          ),
+        ));
       } else {
         await _prompt(context, info);
       }
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${L.t('update_failed')}: $e')));
-      }
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(L.t('update_failed')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$e'),
+              const SizedBox(height: 12),
+              Text(L.t('update_manual_hint')),
+              const SizedBox(height: 8),
+              const SelectableText(latestReleaseUrl),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(L.t('update_later')),
+            ),
+            TextButton(
+              onPressed: () => copyLatestReleaseUrl(ctx),
+              child: Text(L.t('update_copy_link')),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                openLatestRelease(context);
+              },
+              child: Text(L.t('update_open_page')),
+            ),
+          ],
+        ),
+      );
     }
   }
 

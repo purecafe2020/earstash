@@ -107,6 +107,9 @@ class L {
       'update_downloaded': '更新包已下载',
       'update_latest': '已是最新版本',
       'update_failed': '检查更新失败',
+      'update_page': '下载 / 更新页面',
+      'update_open_page': '打开下载页',
+      'update_manual_hint': '推送没到也没关系：打开下载页即可手动下载最新版。',
     },
     'en': {
       'app': 'Earstash',
@@ -212,6 +215,9 @@ class L {
       'update_downloaded': 'Update downloaded',
       'update_latest': 'Already on the latest version',
       'update_failed': 'Update check failed',
+      'update_page': 'Download / update page',
+      'update_open_page': 'Open download page',
+      'update_manual_hint': 'No push? Open the download page to get the latest build manually.',
     },
   };
 }

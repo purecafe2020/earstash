@@ -106,6 +106,23 @@ player_dart = read("lib/core/player.dart")
 check("startup: audio init time-boxed with initError surface",
       ".timeout(" in player_dart and "initError" in player_dart)
 
+# 8. Update download link must stay visible (push can miss): Settings
+#    shows latestReleaseUrl with copy/open, manual-check failure dialog
+#    shows the link too — never a dead end.
+updater = read("lib/core/updater.dart")
+home = read("lib/ui/home.dart")
+check("updater: latestReleaseUrl const is GitHub releases/latest",
+      "latestReleaseUrl" in updater
+      and "github.com/$_repo/releases/latest" in updater)
+check("settings: download link tile (open + copy)",
+      "Updater.latestReleaseUrl" in home
+      and "Updater.openLatestRelease" in home
+      and "Updater.copyLatestReleaseUrl" in home)
+check("updater: manual failure dialog shows link",
+      "SelectableText(latestReleaseUrl)" in updater)
+check("pubspec: url_launcher for opening download page",
+      "url_launcher" in pubspec)
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

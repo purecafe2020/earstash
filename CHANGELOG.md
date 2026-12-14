@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Settings/About now always shows the manual download/update link
+  (github.com/purecafe2020/earstash/releases/latest) with open-in-browser
+  and copy actions; manual update-check failure shows the same link in a
+  dialog instead of a dead-end message, so a missed update push never
+  blocks getting the new version.
+
 ## 0.3.0 — Update check + link parsing fix + preset podcasts (2026-12-14)
 
 - Update check: GitHub Releases (purecafe2020/earstash) checked on

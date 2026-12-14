@@ -551,6 +551,20 @@ class _SettingsTab extends StatelessWidget {
           subtitle: const Text('Earstash $appVersion'),
           onTap: () => Updater.checkManually(context),
         ),
+        // Always-visible manual download link: update push can miss
+        // (24h throttle / network), this never does.
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.open_in_browser_outlined),
+          title: Text(L.t('update_page')),
+          subtitle: const SelectableText(Updater.latestReleaseUrl),
+          trailing: IconButton(
+            icon: const Icon(Icons.copy_outlined),
+            tooltip: L.t('update_copy_link'),
+            onPressed: () => Updater.copyLatestReleaseUrl(context),
+          ),
+          onTap: () => Updater.openLatestRelease(context),
+        ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(L.t('about')),

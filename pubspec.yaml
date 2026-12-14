@@ -44,6 +44,7 @@ dependencies:
   flutter_tts: ^4.2.5
   file_picker: ^13.6.1
   just_audio_windows: ^0.2.4
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
