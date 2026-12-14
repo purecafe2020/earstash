@@ -22,6 +22,7 @@ class Store extends ChangeNotifier {
   double speed = 1.0;
   AiConfig ai = AiConfig();
   bool bilingualSubtitles = true;
+  int lastUpdateCheckMs = 0;
   // Cached subtitle lines (incl. translations) per track id, newest last.
   Map<String, List<SubtitleLine>> subtitleCache = {};
 
@@ -62,6 +63,7 @@ class Store extends ChangeNotifier {
           ai = AiConfig.fromJson(Map<String, dynamic>.from(j['ai'] as Map));
         }
         bilingualSubtitles = (j['bilingualSubtitles'] as bool?) ?? true;
+        lastUpdateCheckMs = (j['lastUpdateCheckMs'] as num?)?.toInt() ?? 0;
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
             (k, v) => MapEntry(
                 k.toString(),
@@ -91,6 +93,7 @@ class Store extends ChangeNotifier {
       'speed': speed,
       'ai': ai.toJson(),
       'bilingualSubtitles': bilingualSubtitles,
+      'lastUpdateCheckMs': lastUpdateCheckMs,
       'subtitleCache': subtitleCache
           .map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
     };

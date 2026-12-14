@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'i18n.dart';
@@ -7,7 +8,10 @@ import 'models.dart';
 
 /// Link -> audio track. Public links only, user's own link.
 /// Closed/paywalled platforms are refused honestly, never parsed:
-/// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc.
+/// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc. No login state is
+/// read or stored; Bilibili guest buvid is memory-only.
+enum LinkKind { bilibili, youtube, feed, directAudio, closed, unsupported }
+
 class LinkResolver {
   static const _closedHosts = [
     'fanqie', 'fqnovel', 'ximalaya', 'music.163.com', 'y.qq.com',
@@ -17,186 +21,437 @@ class LinkResolver {
   static bool isClosed(String url) =>
       _closedHosts.any((h) => url.toLowerCase().contains(h));
 
+  static String? extractUrl(String input) =>
+      RegExp(r'https?://[^\s，。；、）】]+').firstMatch(input)?.group(0);
+
+  /// Pure classifier (unit-tested): what route a pasted input takes.
+  static LinkKind classify(String input) {
+    final url = extractUrl(input.trim());
+    // Bare BV id pasted without a URL.
+    if (url == null) {
+      return RegExp(r'BV[0-9A-Za-z]{10}').hasMatch(input)
+          ? LinkKind.bilibili
+          : LinkKind.unsupported;
+    }
+    if (isClosed(url)) return LinkKind.closed;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return LinkKind.unsupported;
+    final host = uri.host.toLowerCase();
+    if (host.contains('bilibili.com') || host == 'b23.tv') {
+      return LinkKind.bilibili;
+    }
+    if (host.contains('youtube.com') ||
+        host == 'youtu.be' ||
+        host.contains('youtube-nocookie.com')) {
+      return LinkKind.youtube;
+    }
+    final path = uri.path.toLowerCase();
+    if (RegExp(r'\.(mp3|m4a|aac|flac|ogg|opus|wav|m4b)$').hasMatch(path)) {
+      return LinkKind.directAudio;
+    }
+    if (looksLikeFeed(url)) return LinkKind.feed;
+    return LinkKind.unsupported;
+  }
+
   static bool looksLikeFeed(String url) =>
       url.contains('.xml') ||
       url.contains('/feed') ||
       url.contains('rss') ||
-      url.contains('xiaoyuzhoufm.com/podcast');
+      url.contains('xiaoyuzhoufm.com/podcast') ||
+      url.contains('feed.xyzfm.space');
 
   static Future<Track> resolve(String input) async {
-    final url = _extractUrl(input);
-    if (url == null) throw Exception(L.t('unsupported_link'));
-    if (isClosed(url)) throw Exception(L.t('closed_platform'));
-    final uri = Uri.parse(url);
-    final host = uri.host.toLowerCase();
-    if (host.contains('bilibili.com') || host == 'b23.tv') {
-      return _bilibili(url);
+    switch (classify(input)) {
+      case LinkKind.closed:
+        throw Exception(L.t('closed_platform'));
+      case LinkKind.bilibili:
+        return _bilibili(extractUrl(input) ?? input.trim());
+      case LinkKind.youtube:
+        return _youtube(extractUrl(input)!);
+      case LinkKind.directAudio:
+        final url = extractUrl(input)!;
+        final name = Uri.parse(url).pathSegments.lastOrNull ?? url;
+        return Track(
+          id: 'direct:$url',
+          title: Uri.decodeComponent(name),
+          subtitle: Uri.parse(url).host,
+          uri: url,
+          source: TrackSource.link,
+          headers: const {'User-Agent': _ua},
+        );
+      case LinkKind.feed:
+      case LinkKind.unsupported:
+        throw Exception(L.t('unsupported_link'));
     }
-    if (host.contains('youtube.com') || host == 'youtu.be') {
-      return _youtube(url);
-    }
-    throw Exception(L.t('unsupported_link'));
   }
 
-  static String? _extractUrl(String input) {
-    final m = RegExp(r'https?://[^\s，。；、）】]+').firstMatch(input);
-    return m?.group(0);
-  }
+  // ---- Bilibili: guest buvid + WBI-signed playurl, DASH best audio ----
+  // Unsigned playurl now commonly returns -412 (risk control) or an
+  // empty dash; the signed route is the same one ScreenBridge uses.
+  static String? _buvid3;
+  static String? _buvid4;
+  static String? _mixinKey;
+  static DateTime? _keyAt;
 
-  // ---- Bilibili: view API -> cid, playurl DASH -> best audio ----
-  static Future<Track> _bilibili(String url) async {
-    var target = url;
-    if (Uri.parse(url).host == 'b23.tv') {
-      final res = await http.get(Uri.parse(url),
-          headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 15));
-      // http follows redirects; final URL not exposed, parse body for BV.
-      final bv = RegExp(r'BV[0-9A-Za-z]{10}').firstMatch(res.body)?.group(0);
-      if (bv == null) throw Exception('Bilibili short link unresolved');
-      target = 'https://www.bilibili.com/video/$bv';
+  static const _biliUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+  static Map<String, String> get _biliHeaders => {
+        'User-Agent': _biliUa,
+        'Referer': 'https://www.bilibili.com',
+        if (_buvid3 != null) 'Cookie': 'buvid3=$_buvid3; buvid4=${_buvid4 ?? ''}',
+      };
+
+  static Future<Track> _bilibili(String input) async {
+    var target = input;
+    if (input.contains('b23.tv')) {
+      final real = await _followRedirects(input);
+      if (real != null) target = real;
     }
     final bv = RegExp(r'BV[0-9A-Za-z]{10}').firstMatch(target)?.group(0);
-    if (bv == null) throw Exception('No BV id in link');
-    final view = await _getJson(
-        'https://api.bilibili.com/x/web-interface/view?bvid=$bv');
-    final data = view['data'] as Map<String, dynamic>?;
-    if (data == null) throw Exception('Bilibili view failed: ${view['message']}');
-    final cid = data['cid'];
-    final title = (data['title'] as String?) ?? bv;
+    final av = RegExp(r'/video/av(\d+)').firstMatch(target)?.group(1);
+    if (bv == null && av == null) {
+      throw Exception('Bilibili: no BV/av id in link ($target)');
+    }
+    await _ensureBuvid();
+    final view = await _biliJson(Uri.https(
+        'api.bilibili.com',
+        '/x/web-interface/view',
+        bv != null ? {'bvid': bv} : {'aid': av!}));
+    _checkBiliCode(view, 'view');
+    final data = view['data'] as Map<String, dynamic>;
+    final bvid = (data['bvid'] as String?) ?? bv ?? 'av$av';
+    final title = (data['title'] as String?) ?? bvid;
     final pic = data['pic'] as String?;
-    final dur = data['duration'] as int?;
-    final play = await _getJson(
-        'https://api.bilibili.com/x/player/playurl?bvid=$bv&cid=$cid&fnval=16&fourk=1');
+    // Multi-part: honour ?p=N, default first part.
+    final pages = (data['pages'] as List?) ?? const [];
+    final pParam =
+        int.tryParse(Uri.tryParse(target)?.queryParameters['p'] ?? '') ?? 1;
+    var cid = data['cid'];
+    var dur = data['duration'] as int?;
+    if (pages.isNotEmpty) {
+      final idx = (pParam - 1).clamp(0, pages.length - 1);
+      final page = Map<String, dynamic>.from(pages[idx] as Map);
+      cid = page['cid'];
+      dur = page['duration'] as int? ?? dur;
+    }
+    final play = await _biliPlayUrl(bvid, cid);
     final dash = (play['data'] as Map<String, dynamic>?)?['dash']
         as Map<String, dynamic>?;
-    final audios = (dash?['audio'] as List?) ?? [];
+    final audios = ((dash?['audio'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
+        .toList()
+      ..sort((a, b) => ((b['bandwidth'] as num?) ?? 0)
+          .compareTo((a['bandwidth'] as num?) ?? 0));
     if (audios.isEmpty) {
-      throw Exception('Bilibili returned no audio stream (login/region?)');
+      throw Exception(
+          'Bilibili: no audio stream returned (login/member/region content is not bypassed)');
     }
-    audios.sort((a, b) => ((b as Map)['bandwidth'] as num? ?? 0)
-        .compareTo((a as Map)['bandwidth'] as num? ?? 0));
-    final best = Map<String, dynamic>.from(audios.first as Map);
+    final best = audios.first;
     return Track(
-      id: 'bili:$bv',
+      id: 'bili:$bvid:$cid',
       title: title,
       subtitle: 'Bilibili',
-      uri: best['baseUrl'] as String,
+      uri: (best['baseUrl'] ?? best['base_url']) as String,
       artwork: pic,
       source: TrackSource.link,
       durationSec: dur,
-      headers: const {
-        'Referer': 'https://www.bilibili.com/',
-        'User-Agent': _ua,
-      },
+      headers: const {'Referer': 'https://www.bilibili.com', 'User-Agent': _biliUa},
     );
   }
 
-  // ---- YouTube: Innertube ANDROID client, audio-only adaptive format ----
+  static Future<Map<String, dynamic>> _biliPlayUrl(
+      String bvid, Object? cid) async {
+    // Signed first; unsigned as fallback with its own diagnostic.
+    try {
+      final mixin = await _ensureMixinKey();
+      final signed = wbiSign(
+        {'bvid': bvid, 'cid': '$cid', 'fnval': 16, 'fnver': 0, 'fourk': 1},
+        mixin,
+        wtsSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      );
+      final json = await _biliJson(
+          Uri.https('api.bilibili.com', '/x/player/wbi/playurl', signed));
+      _checkBiliCode(json, 'wbi/playurl');
+      return json;
+    } catch (signedError) {
+      final json = await _biliJson(Uri.https(
+          'api.bilibili.com',
+          '/x/player/playurl',
+          {'bvid': bvid, 'cid': '$cid', 'fnval': '16', 'fourk': '1'}));
+      _checkBiliCode(json, 'playurl (signed failed: $signedError)');
+      return json;
+    }
+  }
+
+  static void _checkBiliCode(Map<String, dynamic> json, String where) {
+    final code = json['code'] as int? ?? -1;
+    if (code == 0 && json['data'] != null) return;
+    throw Exception(switch (code) {
+      -412 => 'Bilibili risk control (-412) at $where; retry later or another network',
+      -404 || 62002 => 'Bilibili video not found/private (-404) at $where',
+      -403 => 'Bilibili refused access (-403) at $where',
+      _ => 'Bilibili $where error code $code: ${json['message'] ?? ''}',
+    });
+  }
+
+  static Future<void> _ensureBuvid() async {
+    if (_buvid3 != null) return;
+    try {
+      final json = await _biliJson(
+          Uri.parse('https://api.bilibili.com/x/frontend/finger/spi'));
+      final data = json['data'] as Map<String, dynamic>?;
+      _buvid3 = data?['b_3'] as String?;
+      _buvid4 = data?['b_4'] as String?;
+    } catch (_) {
+      // Guest fingerprint is best-effort.
+    }
+  }
+
+  static Future<String> _ensureMixinKey() async {
+    final at = _keyAt;
+    if (_mixinKey != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(hours: 3)) {
+      return _mixinKey!;
+    }
+    final json = await _biliJson(
+        Uri.parse('https://api.bilibili.com/x/web-interface/nav'));
+    final wbi = (json['data'] as Map<String, dynamic>?)?['wbi_img']
+        as Map<String, dynamic>?;
+    final img = wbi?['img_url'] as String?;
+    final sub = wbi?['sub_url'] as String?;
+    if (img == null || sub == null) {
+      throw Exception('Bilibili: no WBI key from nav');
+    }
+    _mixinKey = wbiMixinKey(_keyFromUrl(img), _keyFromUrl(sub));
+    _keyAt = DateTime.now();
+    return _mixinKey!;
+  }
+
+  static String _keyFromUrl(String url) =>
+      url.split('/').last.split('.').first;
+
+  static const _mixinTab = [
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5,
+    49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24,
+    55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63,
+    57, 62, 11, 36, 20, 34, 44, 52,
+  ];
+
+  /// WBI mixin key (pure, unit-tested; same spec as ScreenBridge).
+  static String wbiMixinKey(String imgKey, String subKey) {
+    final raw = imgKey + subKey;
+    final sb = StringBuffer();
+    for (final i in _mixinTab) {
+      if (i < raw.length) sb.write(raw[i]);
+    }
+    final s = sb.toString();
+    return s.length > 32 ? s.substring(0, 32) : s;
+  }
+
+  /// WBI sign params (pure, unit-tested).
+  static Map<String, String> wbiSign(
+    Map<String, Object> params,
+    String mixinKey, {
+    required int wtsSeconds,
+  }) {
+    final all = <String, String>{
+      for (final e in params.entries)
+        e.key: '${e.value}'.replaceAll(RegExp(r"[!'()*]"), ''),
+      'wts': '$wtsSeconds',
+    };
+    final keys = all.keys.toList()..sort();
+    final query =
+        keys.map((k) => '$k=${Uri.encodeComponent(all[k]!)}').join('&');
+    return {...all, 'w_rid': md5.convert(utf8.encode(query + mixinKey)).toString()};
+  }
+
+  static Future<Map<String, dynamic>> _biliJson(Uri uri) async {
+    final res = await http
+        .get(uri, headers: _biliHeaders)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw Exception('Bilibili HTTP ${res.statusCode} (${uri.path})');
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static Future<String?> _followRedirects(String url) async {
+    var current = Uri.parse(url);
+    for (var i = 0; i < 3; i++) {
+      try {
+        final req = http.Request('GET', current)
+          ..followRedirects = false
+          ..headers['User-Agent'] = _biliUa;
+        final res = await http.Response.fromStream(
+            await req.send().timeout(const Duration(seconds: 10)));
+        final loc = res.headers['location'];
+        if (res.statusCode >= 300 && res.statusCode < 400 && loc != null) {
+          current = current.resolve(loc);
+          continue;
+        }
+        return current.toString();
+      } catch (_) {
+        return null;
+      }
+    }
+    return current.toString();
+  }
+
+  // ---- YouTube: multi-client Innertube, audio-only adaptive format ----
+  // Single ANDROID client (old code) now often returns LOGIN_REQUIRED /
+  // ciphered-only formats. Order matches ScreenBridge: VISIONOS first
+  // (no cipher/PO token), then ANDROID, IOS, WEB_EMBEDDED.
+  static const _ytClients = <_YtClient>[
+    _YtClient('VISIONOS', '101', '1.02',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+        {'deviceMake': 'Apple', 'deviceModel': 'RealityDevice17,1', 'osName': 'visionOS', 'osVersion': '26.5.23O471'}),
+    _YtClient('ANDROID', '3', '20.10.38',
+        'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+        {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30}),
+    _YtClient('IOS', '5', '20.10.4',
+        'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
+        {'deviceMake': 'Apple', 'deviceModel': 'iPhone16,2', 'osName': 'iPhone', 'osVersion': '18.2.22C152'}),
+    _YtClient('WEB_EMBEDDED_PLAYER', '56', '1.20250219.01.00',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Safari/537.36',
+        {}, embed: true),
+  ];
+
   static Future<Track> _youtube(String url) async {
-    final id = _ytId(url);
-    if (id == null) throw Exception('No video id in link');
+    final id = ytVideoId(url);
+    if (id == null) throw Exception('YouTube: no video id in link');
+    final failures = <String>[];
+    for (final client in _ytClients) {
+      try {
+        return await _youtubeViaClient(id, client);
+      } catch (e) {
+        failures.add('${client.name}: $e');
+      }
+    }
+    throw Exception(
+        'YouTube resolve failed on all clients — ${failures.join(' | ')}');
+  }
+
+  static Future<Track> _youtubeViaClient(String id, _YtClient client) async {
     final res = await http
         .post(
           Uri.parse(
               'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
           headers: {
             'Content-Type': 'application/json',
-            'User-Agent':
-                'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
-            'X-YouTube-Client-Name': '3',
-            'X-YouTube-Client-Version': '19.09.37',
+            'User-Agent': client.ua,
+            'X-Youtube-Client-Name': client.id,
+            'X-Youtube-Client-Version': client.version,
+            'Origin': 'https://www.youtube.com',
           },
           body: jsonEncode({
             'context': {
               'client': {
-                'clientName': 'ANDROID',
-                'clientVersion': '19.09.37',
-                'androidSdkVersion': 30,
+                'clientName': client.name,
+                'clientVersion': client.version,
+                'userAgent': client.ua,
                 'hl': 'en',
                 'gl': 'US',
-              }
+                'timeZone': 'UTC',
+                'utcOffsetMinutes': 0,
+                ...client.fields,
+              },
+              if (client.embed)
+                'thirdParty': {'embedUrl': 'https://www.youtube.com/'},
             },
             'videoId': id,
-            'playbackContext': {
-              'contentPlaybackContext': {'html5Preference': 'HTML5_PREF_WANTS'}
-            },
             'contentCheckOk': true,
             'racyCheckOk': true,
           }),
         )
         .timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
-      throw Exception('YouTube player HTTP ${res.statusCode}');
+      throw Exception('HTTP ${res.statusCode}');
     }
     final j = jsonDecode(res.body) as Map<String, dynamic>;
-    final status =
-        (j['playabilityStatus'] as Map<String, dynamic>?)?['status'];
-    if (status != 'OK') {
-      final reason =
-          (j['playabilityStatus'] as Map<String, dynamic>?)?['reason'];
-      throw Exception('YouTube not playable: $status ${reason ?? ''}');
+    final playability = j['playabilityStatus'] as Map<String, dynamic>?;
+    if (playability?['status'] != 'OK') {
+      throw Exception(
+          'not playable: ${playability?['status']} ${playability?['reason'] ?? ''}');
     }
     final details = j['videoDetails'] as Map<String, dynamic>? ?? {};
-    final formats =
-        ((j['streamingData'] as Map<String, dynamic>?)?['adaptiveFormats']
-                as List?) ??
-            [];
-    final audios = formats
+    final streaming = j['streamingData'] as Map<String, dynamic>? ?? {};
+    final formats = ((streaming['adaptiveFormats'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .where((f) =>
             (f['mimeType'] as String? ?? '').startsWith('audio/') &&
             f['url'] != null)
         .toList()
       ..sort((a, b) {
-        // Prefer m4a (mp4a) for player compatibility, then bitrate.
         final am = (a['mimeType'] as String).contains('mp4') ? 1 : 0;
         final bm = (b['mimeType'] as String).contains('mp4') ? 1 : 0;
         if (am != bm) return bm - am;
         return ((b['bitrate'] as num?) ?? 0)
             .compareTo((a['bitrate'] as num?) ?? 0);
       });
-    if (audios.isEmpty) {
-      throw Exception(
-          'YouTube returned no direct audio format (ciphered/DRM/live?)');
-    }
     final thumbs =
         ((details['thumbnail'] as Map<String, dynamic>?)?['thumbnails']
                 as List?) ??
             [];
-    return Track(
-      id: 'yt:$id',
-      title: (details['title'] as String?) ?? id,
-      subtitle: (details['author'] as String?) ?? 'YouTube',
-      uri: audios.first['url'] as String,
-      artwork: thumbs.isEmpty
-          ? null
-          : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?),
-      source: TrackSource.link,
-      durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
-      headers: const {'User-Agent': _ua},
-    );
+    final artwork = thumbs.isEmpty
+        ? null
+        : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?);
+    if (formats.isNotEmpty) {
+      return Track(
+        id: 'yt:$id',
+        title: (details['title'] as String?) ?? id,
+        subtitle: (details['author'] as String?) ?? 'YouTube',
+        uri: formats.first['url'] as String,
+        artwork: artwork,
+        source: TrackSource.link,
+        durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
+        // googlevideo checks the issuing client's UA; mismatch = 403.
+        headers: {'User-Agent': client.ua},
+      );
+    }
+    final hls = streaming['hlsManifestUrl'] as String?;
+    if (hls != null && hls.isNotEmpty) {
+      return Track(
+        id: 'yt:$id',
+        title: (details['title'] as String?) ?? id,
+        subtitle: (details['author'] as String?) ?? 'YouTube',
+        uri: hls,
+        artwork: artwork,
+        source: TrackSource.link,
+        durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
+        headers: {'User-Agent': client.ua},
+      );
+    }
+    throw Exception('no direct audio format (ciphered/DRM/live?)');
   }
 
-  static String? _ytId(String url) {
-    final uri = Uri.parse(url);
+  /// Pure video-id extraction (unit-tested).
+  static String? ytVideoId(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
     if (uri.host == 'youtu.be') {
       return uri.pathSegments.isEmpty ? null : uri.pathSegments.first;
     }
     final v = uri.queryParameters['v'];
-    if (v != null) return v;
-    final m = RegExp(r'/(?:shorts|live|embed)/([0-9A-Za-z_-]{6,})')
+    if (v != null && v.isNotEmpty) return v;
+    final m = RegExp(r'/(?:shorts|live|embed|v)/([0-9A-Za-z_-]{6,})')
         .firstMatch(uri.path);
     return m?.group(1);
   }
 
   static const _ua =
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+}
 
-  static Future<Map<String, dynamic>> _getJson(String url) async {
-    final res = await http.get(Uri.parse(url), headers: {
-      'User-Agent': _ua,
-      'Referer': 'https://www.bilibili.com/',
-    }).timeout(const Duration(seconds: 15));
-    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
+class _YtClient {
+  const _YtClient(this.name, this.id, this.version, this.ua, this.fields,
+      {this.embed = false});
+  final String name;
+  final String id;
+  final String version;
+  final String ua;
+  final Map<String, dynamic> fields;
+  final bool embed;
 }

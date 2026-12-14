@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — Update check + link parsing fix + preset podcasts (2026-12-14)
+
+- Update check: GitHub Releases (purecafe2020/earstash) checked on
+  launch (throttled 24h, silent on failure) and manually in Settings;
+  prompt shows notes, download to Documents/updates or copy link.
+- Link parsing audit/fix: Bilibili now uses guest buvid + WBI-signed
+  playurl (unsigned route hit -412 risk control / empty DASH), honours
+  ?p=N parts and av ids, honest per-code diagnostics; YouTube tries
+  VISIONOS -> ANDROID -> IOS -> WEB_EMBEDDED Innertube clients (single
+  ANDROID client returned LOGIN_REQUIRED/ciphered-only), playback UA
+  matches issuing client, HLS manifest fallback, all-client failure
+  diagnostics. Direct audio URLs (.mp3/.m4a/...) also accepted.
+- Preset podcasts: curated common feeds (zh + en, verified live)
+  with one-tap subscribe on Home; Xiaoyuzhou open RSS pastes as before.
+
 ## 0.2.1 — Android startup fix (2026-12-14)
 
 - Fix Android stuck on splash screen: MainActivity now extends

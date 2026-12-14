@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
+import '../core/presets.dart';
+import '../core/updater.dart';
 import '../core/rss.dart';
 import '../main.dart';
 import 'pages.dart';
@@ -20,6 +22,22 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Updater.checkAndPrompt(
+        context,
+        lastCheckMs: store.lastUpdateCheckMs,
+        saveCheck: (ms) async {
+          store.lastUpdateCheckMs = ms;
+          await store.save();
+        },
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,10 +136,8 @@ class _HomeTabState extends State<_HomeTab> {
     if (input.isEmpty) return;
     setState(() => _busy = true);
     try {
-      if (LinkResolver.looksLikeFeed(input) &&
-          !input.contains('bilibili') &&
-          !input.contains('youtube')) {
-        final sub = await Rss.fetch(input);
+      if (LinkResolver.classify(input) == LinkKind.feed) {
+        final sub = await Rss.fetch(LinkResolver.extractUrl(input) ?? input);
         store.subscriptions
             .removeWhere((s) => s.feedUrl == sub.feedUrl);
         store.subscriptions.insert(0, sub);
@@ -139,6 +155,27 @@ class _HomeTabState extends State<_HomeTab> {
         }
       }
       _ctrl.clear();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _subscribePreset(PresetFeed preset) async {
+    setState(() => _busy = true);
+    try {
+      final sub = await Rss.fetch(preset.feedUrl);
+      store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
+      store.subscriptions.insert(0, sub);
+      await store.save();
+      if (mounted) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -234,6 +271,31 @@ class _HomeTabState extends State<_HomeTab> {
             subtitle: Text('${s.episodes.length} ${L.t('episodes')}'),
             onTap: () => Navigator.push(context,
                 MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
+          ),
+        const SizedBox(height: 16),
+        _section(context, L.t('presets')),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(L.t('presets_hint'),
+              style: Theme.of(context).textTheme.bodySmall),
+        ),
+        for (final preset in presetFeeds)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const CircleAvatar(
+                child: Icon(Icons.podcasts, size: 18)),
+            title: Text(preset.title,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+                '${preset.lang == 'zh' ? '中文' : 'EN'} · ${preset.category(L.isZh)}'),
+            trailing: store.subscriptions
+                    .any((s) => s.feedUrl == preset.feedUrl)
+                ? Chip(label: Text(L.t('subscribed')))
+                : IconButton(
+                    icon: const Icon(Icons.add_circle_outline),
+                    tooltip: L.t('subscribe'),
+                    onPressed: _busy ? null : () => _subscribePreset(preset),
+                  ),
           ),
         const SizedBox(height: 16),
         _section(context, L.t('playlists')),
@@ -484,8 +546,15 @@ class _SettingsTab extends StatelessWidget {
         const Divider(),
         ListTile(
           contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.system_update_outlined),
+          title: Text(L.t('check_update')),
+          subtitle: const Text('Earstash $appVersion'),
+          onTap: () => Updater.checkManually(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
           title: Text(L.t('about')),
-          subtitle: const Text('Earstash 0.2.0 · lnjianlong.com'),
+          subtitle: const Text('Earstash $appVersion · lnjianlong.com'),
         ),
       ],
     );
