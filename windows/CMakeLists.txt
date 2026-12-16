@@ -32,6 +32,16 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# Treat sources as UTF-8 regardless of the system codepage. On a
+# Chinese Windows (codepage 936) plugin sources containing UTF-8
+# characters otherwise trigger C4819, which /WX promotes to a hard
+# error (C2220) -- seen locally in just_audio_windows. Directory
+# scope, before flutter/plugins are added, so it reaches the runner
+# and every plugin. Harmless on CI (already UTF-8).
+if(MSVC)
+  add_compile_options(/utf-8)
+endif()
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by

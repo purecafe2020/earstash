@@ -159,6 +159,12 @@ check("export: UI wired (catalog + playlist + share actions)",
           ["lib/ui/catalog_page.dart", "lib/ui/playlist_page.dart",
            "lib/ui/share_actions.dart"]))
 
+win_cmake = read("windows/CMakeLists.txt")
+check("windows: /utf-8 before generated_plugins (codepage 936 C4819)",
+      "/utf-8" in win_cmake
+      and win_cmake.index("/utf-8")
+      < win_cmake.index("generated_plugins.cmake"))
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

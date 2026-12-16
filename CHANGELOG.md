@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Windows local build: `/utf-8` compile option (directory scope,
+  before plugins) so plugin sources build on Chinese Windows
+  codepage 936 instead of failing C4819-as-error in
+  just_audio_windows. Audit guards it.
+
 ## 0.4.0 — Free aggregation pivot (2026-12-16)
 
 - Pure FREE app: Pro/paid placeholders and gating UI removed
