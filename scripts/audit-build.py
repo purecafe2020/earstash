@@ -194,6 +194,19 @@ check("dialogue: BYO script gen + dual-voice TTS + fallback",
       and "_applyVoice" in read("lib/core/player.dart")
       and "dialogue_no_key" in read("lib/ui/pages.dart"))
 
+# 11. Windows wide-window cards (2026-12-16 screenshot): fixed
+#     4 cols made ~460px cards/logos; columns must grow so cards
+#     stay <=220px, and the continue rail must not overflow.
+layout = read("lib/core/home_layout.dart")
+check("home: grid columns grow, card width capped ~220",
+      "homeGridMaxCardWidth = 220" in layout
+      and "homeGridColumns(width)" in home
+      and "mainAxisExtent: cardHeight" in home
+      and "width > 1000 ? 4" not in home)
+check("home: continue rail height clears 3px overflow",
+      "homeContinueRailHeight = 100" in layout
+      and "height: homeContinueRailHeight" in home)
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

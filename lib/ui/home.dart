@@ -9,6 +9,7 @@ import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
 import '../core/export.dart';
+import '../core/home_layout.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
@@ -339,15 +340,15 @@ class _HomeTabState extends State<_HomeTab> {
         onTap: busy ? null : () => _openPreset(p),
         onLongPress: busy ? null : () => _addLatest(p),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: AspectRatio(
-                      aspectRatio: 1.6, child: _cover(p))),
-              const SizedBox(height: 10),
+                      aspectRatio: homeArtworkAspect, child: _cover(p))),
+              const SizedBox(height: 8),
               Text(p.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -430,7 +431,10 @@ class _HomeTabState extends State<_HomeTab> {
     final lang = L.isZh ? 'zh' : 'en';
     final featured = _filtered(lang);
     final width = MediaQuery.sizeOf(context).width;
-    final cols = width > 1000 ? 4 : width > 640 ? 3 : 2;
+    // Wide windows get more, smaller cards (max ~220px) instead of
+    // 4 huge ones; height follows the actual card width.
+    final cols = homeGridColumns(width);
+    final cardHeight = homeGridCardHeight(homeGridCardWidth(width));
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
@@ -480,7 +484,7 @@ class _HomeTabState extends State<_HomeTab> {
           _section(context, L.t('continue')),
           const SizedBox(height: 8),
           SizedBox(
-            height: 84,
+            height: homeContinueRailHeight,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               itemCount: store.recent.take(8).length,
@@ -494,7 +498,8 @@ class _HomeTabState extends State<_HomeTab> {
                     child: InkWell(
                       onTap: () => player.playTracks([t], 0),
                       child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
                         child: Row(children: [
                           _art(t.artwork),
                           const SizedBox(width: 12),
@@ -561,9 +566,9 @@ class _HomeTabState extends State<_HomeTab> {
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,
-            crossAxisSpacing: 14,
-            mainAxisSpacing: 14,
-            childAspectRatio: cols == 2 ? 0.78 : 0.82,
+            crossAxisSpacing: homeGridSpacing,
+            mainAxisSpacing: homeGridSpacing,
+            mainAxisExtent: cardHeight,
           ),
           itemCount: featured.length,
           itemBuilder: (_, i) => _gridCard(featured[i]),

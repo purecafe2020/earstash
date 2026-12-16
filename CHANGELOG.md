@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Windows card fix: recommendation grid columns now grow with
+  window width so cards/logos stay <=220px (1920px window:
+  9 cols of ~198px instead of 4 huge ~460px cards), card height
+  follows actual card width, artwork aspect 1.35 (less banner
+  crop); continue-listening rail 84 -> 100px, fixing the 3px
+  bottom overflow. Audit + tests guard the sizing.
+
 - Prototype batch: home per approved prototype (greeting, parse
   pill + local-search note, continue-listening rail with progress,
   recommendations double-column grid — 3/4 cols on wide windows —
