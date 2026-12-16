@@ -77,6 +77,19 @@ List<PresetFeed> homeRecommendations(String preferredLang) => [
       ...presetFeeds.where((p) => p.lang != preferredLang),
     ];
 
+/// Home chip filter: null = ALL feeds (34), 'zh'/'en' = language,
+/// otherwise a categoryKey. All must never show fewer than a
+/// language subset (regression: all was capped at 12 < zh 13).
+List<PresetFeed> homeFilteredRecommendations(
+    String preferredLang, String? filter) {
+  final all = homeRecommendations(preferredLang);
+  if (filter == null) return all;
+  if (filter == 'zh' || filter == 'en') {
+    return all.where((p) => p.lang == filter).toList();
+  }
+  return all.where((p) => p.categoryKey == filter).toList();
+}
+
 /// Catalog grouped by category for the home rails, in
 /// [catalogCategories] order, preferred language first per rail.
 Map<String, List<PresetFeed>> catalogByCategory(String preferredLang) {

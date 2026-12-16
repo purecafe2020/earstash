@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Home fixes (2026-12-16 screenshot): recommendations are compact
+  list rows (X follow-suggestion style, ~52px avatar, title +
+  one-line desc, play + subscribe; 1/2/3 columns by width)
+  instead of big grid cards; filter logic fixed (全部 = all 34,
+  was capped at 12, fewer than 中文 13 / English 21; chips show
+  counts); address bar gets a clear (×) button; RSS failures are
+  friendly (HTML 403/region-block pages like xyzfm, HTTP errors,
+  damaged XML, network) instead of raw XmlParserException.
+
 - Windows card fix: recommendation grid columns now grow with
   window width so cards/logos stay <=220px (1920px window:
   9 cols of ~198px instead of 4 huge ~460px cards), card height

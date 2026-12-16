@@ -144,6 +144,18 @@ class _HomeTabState extends State<_HomeTab> {
   final _ctrl = TextEditingController();
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _go() async {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
@@ -309,89 +321,86 @@ class _HomeTabState extends State<_HomeTab> {
 
   String? _filter; // null=all, 'zh'/'en', or categoryKey
 
-  /// Real logo (RSS itunes:image) with color-block fallback.
-  Widget _cover(PresetFeed p, {double? height}) {
+  /// Small real logo (RSS itunes:image), X follow-row size,
+  /// with color-block fallback.
+  Widget _avatar(PresetFeed p) {
     final hue = (p.title.hashCode.abs() % 360).toDouble();
     final fallback = Container(
-      height: height,
+      width: homeRowAvatarSize,
+      height: homeRowAvatarSize,
       color: HSLColor.fromAHSL(1, hue, 0.45, 0.42).toColor(),
       alignment: Alignment.center,
       child: Text(p.title.characters.first,
           style: const TextStyle(
-              color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+              color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
     );
-    if (p.artworkUrl == null) return fallback;
-    return Image.network(p.artworkUrl!,
-        height: height,
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-        loadingBuilder: (_, child, progress) =>
-            progress == null ? child : fallback);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: p.artworkUrl == null
+          ? fallback
+          : Image.network(p.artworkUrl!,
+              width: homeRowAvatarSize,
+              height: homeRowAvatarSize,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback,
+              loadingBuilder: (_, child, progress) =>
+                  progress == null ? child : fallback),
+    );
   }
 
-  Widget _gridCard(PresetFeed p) {
+  /// Compact recommendation row: avatar + title/desc + actions.
+  Widget _recommendRow(PresetFeed p) {
     final busy = _busyFeed == p.feedUrl;
     final subbed = _subscribed(p);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        onTap: busy ? null : () => _openPreset(p),
-        onLongPress: busy ? null : () => _addLatest(p),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: AspectRatio(
-                      aspectRatio: homeArtworkAspect, child: _cover(p))),
-              const SizedBox(height: 8),
-              Text(p.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 2),
-              Text(p.desc(L.isZh),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall),
-              const Spacer(),
-              Row(
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: busy ? null : () => _openPreset(p),
+      onLongPress: busy ? null : () => _addLatest(p),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        child: Row(
+          children: [
+            _avatar(p),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                        '${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.play_circle_outline, size: 20),
-                    tooltip: L.t('play_latest'),
-                    onPressed: busy ? null : () => _playLatest(p),
-                  ),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 10),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: busy ? null : () => _openPreset(p),
-                    child: Text(busy
-                        ? '…'
-                        : subbed
-                            ? L.t('subscribed')
-                            : '+ ${L.t('subscribe')}'),
-                  ),
+                  Text(p.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall),
+                  Text(
+                      '${p.desc(L.isZh)} · ${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
-            ],
-          ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.play_circle_outline, size: 22),
+              tooltip: L.t('play_latest'),
+              onPressed: busy ? null : () => _playLatest(p),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                textStyle: const TextStyle(fontSize: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999)),
+              ),
+              onPressed: busy ? null : () => _openPreset(p),
+              child: Text(busy
+                  ? '…'
+                  : subbed
+                      ? L.t('subscribed')
+                      : L.t('subscribe')),
+            ),
+          ],
         ),
       ),
     );
@@ -408,14 +417,8 @@ class _HomeTabState extends State<_HomeTab> {
         ),
       );
 
-  List<PresetFeed> _filtered(String lang) {
-    final all = homeRecommendations(lang);
-    if (_filter == null) return all.take(12).toList();
-    if (_filter == 'zh' || _filter == 'en') {
-      return all.where((p) => p.lang == _filter).toList();
-    }
-    return all.where((p) => p.categoryKey == _filter).toList();
-  }
+  List<PresetFeed> _filtered(String lang) =>
+      homeFilteredRecommendations(lang, _filter);
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -431,10 +434,7 @@ class _HomeTabState extends State<_HomeTab> {
     final lang = L.isZh ? 'zh' : 'en';
     final featured = _filtered(lang);
     final width = MediaQuery.sizeOf(context).width;
-    // Wide windows get more, smaller cards (max ~220px) instead of
-    // 4 huge ones; height follows the actual card width.
-    final cols = homeGridColumns(width);
-    final cardHeight = homeGridCardHeight(homeGridCardWidth(width));
+    final cols = homeRowColumns(width);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
@@ -452,6 +452,13 @@ class _HomeTabState extends State<_HomeTab> {
                 decoration: InputDecoration(
                     hintText: L.t('paste_hint'),
                     isDense: true,
+                    suffixIcon: _ctrl.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            tooltip: L.t('clear'),
+                            onPressed: () => _ctrl.clear(),
+                          ),
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999))),
                 onSubmitted: (_) => _go(),
@@ -553,9 +560,9 @@ class _HomeTabState extends State<_HomeTab> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            _chip(L.t('all'), null),
-            _chip('中文', 'zh'),
-            _chip('English', 'en'),
+            _chip('${L.t('all')} ${presetFeeds.length}', null),
+            _chip('中文 ${presetFeeds.where((p) => p.lang == 'zh').length}', 'zh'),
+            _chip('English ${presetFeeds.where((p) => p.lang == 'en').length}', 'en'),
             for (final e in catalogCategories.entries)
               _chip(L.isZh ? e.value.$1 : e.value.$2, e.key),
           ]),
@@ -566,12 +573,12 @@ class _HomeTabState extends State<_HomeTab> {
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,
-            crossAxisSpacing: homeGridSpacing,
-            mainAxisSpacing: homeGridSpacing,
-            mainAxisExtent: cardHeight,
+            crossAxisSpacing: 24,
+            mainAxisSpacing: homeRowSpacing,
+            mainAxisExtent: homeRowHeight,
           ),
           itemCount: featured.length,
-          itemBuilder: (_, i) => _gridCard(featured[i]),
+          itemBuilder: (_, i) => _recommendRow(featured[i]),
         ),
         const SizedBox(height: 24),
         Row(

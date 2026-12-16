@@ -172,10 +172,11 @@ check("home: recommendations before subscriptions/playlists",
       0 <= home.find("L.t('recommendations')")
       < home.find("L.t('subs_updates')")
       < home.find("L.t('playlists')"))
-check("home: grid cards + chips + continue rail wired",
-      "GridView.builder" in home and "ChoiceChip" in home
-      and "homeRecommendations" in home and "CatalogPage" in home
-      and "LinearProgressIndicator" in home)
+check("home: compact rows + chips + continue rail wired",
+      "_recommendRow" in home and "ChoiceChip" in home
+      and "homeFilteredRecommendations" in home and "CatalogPage" in home
+      and "LinearProgressIndicator" in home
+      and "_gridCard" not in home)
 check("home: one-tap subscribe/play-latest on cards",
       "_playLatest" in home and "_openPreset" in home
       and "play_latest" in read("lib/core/i18n.dart"))
@@ -194,15 +195,26 @@ check("dialogue: BYO script gen + dual-voice TTS + fallback",
       and "_applyVoice" in read("lib/core/player.dart")
       and "dialogue_no_key" in read("lib/ui/pages.dart"))
 
-# 11. Windows wide-window cards (2026-12-16 screenshot): fixed
-#     4 cols made ~460px cards/logos; columns must grow so cards
-#     stay <=220px, and the continue rail must not overflow.
+# 11. Compact recommendation rows (2026-12-16 screenshot): big
+#     grid cards/logos felt wrong on Windows; rows with ~52px
+#     avatar, 1/2/3 columns by width. Continue rail no overflow.
 layout = read("lib/core/home_layout.dart")
-check("home: grid columns grow, card width capped ~220",
-      "homeGridMaxCardWidth = 220" in layout
-      and "homeGridColumns(width)" in home
-      and "mainAxisExtent: cardHeight" in home
-      and "width > 1000 ? 4" not in home)
+check("home: compact rows, small avatar, columns by width",
+      "homeRowAvatarSize = 52" in layout
+      and "homeRowColumns(width)" in home
+      and "mainAxisExtent: homeRowHeight" in home
+      and "homeGrid" not in home)
+check("home: address bar clear button",
+      "Icons.clear" in home and "_ctrl.clear()" in home)
+check("filter: all is full catalog, no take(12) cap",
+      "homeFilteredRecommendations" in read("lib/core/presets.dart")
+      and "take(12)" not in home)
+rss_dart = read("lib/core/rss.dart")
+check("rss: friendly errors, no raw XmlParserException surface",
+      "class RssException" in rss_dart
+      and "validateResponse" in rss_dart
+      and "rss_not_feed" in rss_dart
+      and "on XmlException" in rss_dart)
 check("home: continue rail height clears 3px overflow",
       "homeContinueRailHeight = 100" in layout
       and "height: homeContinueRailHeight" in home)

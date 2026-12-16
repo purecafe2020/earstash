@@ -1,31 +1,70 @@
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import 'i18n.dart';
 import 'models.dart';
 import 'text_decode.dart';
 
 /// Podcast RSS parsing (open feeds incl. Xiaoyuzhou-style) + OPML.
+/// Friendly RSS failure: never surface raw XmlParserException /
+/// SocketException text to the user (xyzfm returns a 403 HTML page
+/// after redirect, which used to show "XmlParserException: ...").
+class RssException implements Exception {
+  RssException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class Rss {
   static Future<Subscription> fetch(String feedUrl) async {
-    final res = await http.get(Uri.parse(feedUrl), headers: {
-      'User-Agent': 'Earstash/0.2 (podcast client)',
-      'Accept': 'application/rss+xml, application/xml, text/xml',
-    }).timeout(const Duration(seconds: 20));
-    if (res.statusCode != 200) {
-      throw Exception('Feed HTTP ${res.statusCode}');
+    final http.Response res;
+    try {
+      res = await http.get(Uri.parse(feedUrl), headers: {
+        'User-Agent': 'Earstash/0.2 (podcast client)',
+        'Accept': 'application/rss+xml, application/xml, text/xml',
+      }).timeout(const Duration(seconds: 20));
+    } on RssException {
+      rethrow;
+    } catch (_) {
+      throw RssException(L.t('rss_network_error'));
     }
     // Decode from bytes: res.body falls back to latin1 when the CDN
     // omits charset, which mangled UTF-8 titles (Isnâ€™t).
-    return parse(
-        feedUrl,
-        TextDecode.decodeBytes(res.bodyBytes,
-            contentType: res.headers['content-type']));
+    final body = TextDecode.decodeBytes(res.bodyBytes,
+        contentType: res.headers['content-type']);
+    validateResponse(res.statusCode, res.headers['content-type'], body);
+    return parse(feedUrl, body);
+  }
+
+  /// Reject non-feed responses before XML parsing: HTTP errors,
+  /// HTML pages (403/region-block interstitials served with 200
+  /// after redirect), and empty bodies.
+  static void validateResponse(int statusCode, String? contentType, String body) {
+    if (statusCode != 200) {
+      throw RssException(
+          L.t('rss_http_error').replaceAll('{code}', '$statusCode'));
+    }
+    final head = body.trimLeft().toLowerCase();
+    final ct = (contentType ?? '').toLowerCase();
+    final looksHtml = head.startsWith('<!doctype html') ||
+        head.startsWith('<html') ||
+        ct.contains('text/html');
+    if (head.isEmpty || looksHtml) {
+      throw RssException(L.t('rss_not_feed'));
+    }
   }
 
   static Subscription parse(String feedUrl, String body) {
-    final doc = XmlDocument.parse(body);
+    validateResponse(200, null, body);
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(body);
+    } on XmlException {
+      throw RssException(L.t('rss_bad_xml'));
+    }
     final channel = doc.findAllElements('channel').firstOrNull;
-    if (channel == null) throw Exception('Not an RSS feed (no <channel>)');
+    if (channel == null) throw RssException(L.t('rss_no_channel'));
     String? textOf(XmlElement parent, String name) =>
         parent.findElements(name).firstOrNull?.innerText.trim();
     String? itunesImage(XmlElement parent) {
@@ -122,7 +161,12 @@ class Rss {
 
 class Opml {
   static List<({String title, String feedUrl})> parse(String body) {
-    final doc = XmlDocument.parse(body);
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(body);
+    } on XmlException {
+      throw RssException(L.t('rss_bad_xml'));
+    }
     final out = <({String title, String feedUrl})>[];
     for (final e in doc.findAllElements('outline')) {
       final url = e.getAttribute('xmlUrl');
