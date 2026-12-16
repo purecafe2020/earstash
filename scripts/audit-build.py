@@ -236,6 +236,11 @@ check("parse: xiaoyuzhou/apple/ximalaya-public, spotify/douyin honest",
       and "public_page_failed" in read("lib/core/i18n.dart"))
 
 failed = [r for r in results if not r[1]]
+workflow = read(".github/workflows/release.yml")
+check("ci: android transient retry once + gradle cause annotations",
+      "transient network failure suspected; retrying once" in workflow
+      and "What went wrong" in workflow
+      and "::error::" in workflow)
 check("audit: forces UTF-8 stdout (windows cp1252)", "reconfigure(encoding='utf-8'" in read("scripts/audit-build.py"))
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

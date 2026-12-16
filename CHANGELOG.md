@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 — Android CI transient retry (2026-12-16)
+
+- Build APK step retries once on transient network signatures
+  (Maven 429, connection reset/timeout, 502/503) and emits Gradle
+  "What went wrong" cause block as ::error:: annotations, modeled
+  on ScreenBridge (v0.4.1 Android job failed at Build APK while
+  Windows shipped).
+
 ## 0.4.1 — Windows CI audit fix (2026-12-16)
 
 - Audit preflight forces UTF-8 stdout + PYTHONUTF8 in Windows CI;
