@@ -165,6 +165,21 @@ check("windows: /utf-8 before generated_plugins (codepage 936 C4819)",
       and win_cmake.index("/utf-8")
       < win_cmake.index("generated_plugins.cmake"))
 
+# 10. Home: recommendations first screen, not buried under
+#     subscriptions/playlists (Karan screenshot 2026-12-16).
+check("home: recommendations before subscriptions/playlists",
+      0 <= home.find("L.t('recommendations')")
+      < home.find("L.t('subscriptions')")
+      < home.find("L.t('playlists')"))
+check("home: featured + category horizontal rails wired",
+      home.count("scrollDirection: Axis.horizontal") >= 2
+      and "homeRecommendations" in home
+      and "catalogByCategory" in home
+      and "CatalogPage" in home)
+check("home: one-tap subscribe/play-latest on cards",
+      "_playLatest" in home and "_openPreset" in home
+      and "play_latest" in read("lib/core/i18n.dart"))
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

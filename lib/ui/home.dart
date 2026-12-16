@@ -238,145 +238,398 @@ class _HomeTabState extends State<_HomeTab> {
     }
   }
 
+  String? _busyFeed;
+
+  Future<void> _openPreset(PresetFeed preset) async {
+    setState(() => _busyFeed = preset.feedUrl);
+    try {
+      final sub = await subscribeFeed(preset.feedUrl);
+      if (mounted) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busyFeed = null);
+    }
+  }
+
+  Future<void> _playLatest(PresetFeed preset) async {
+    setState(() => _busyFeed = preset.feedUrl);
+    try {
+      final sub = await subscribeFeed(preset.feedUrl);
+      if (sub.episodes.isEmpty) {
+        if (mounted) snack(context, L.t('empty_catalog'));
+        return;
+      }
+      final tracks =
+          sub.episodes.take(20).map((e) => episodeTrack(sub, e)).toList();
+      await player.playTracks(tracks, 0);
+      if (mounted) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const PlayerPage()));
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busyFeed = null);
+    }
+  }
+
+  Future<void> _addLatest(PresetFeed preset) async {
+    setState(() => _busyFeed = preset.feedUrl);
+    try {
+      final sub = await subscribeFeed(preset.feedUrl);
+      final latest =
+          sub.episodes.take(10).map((e) => episodeTrack(sub, e)).toList();
+      if (mounted && latest.isNotEmpty) {
+        final added = await addTracksToPlaylist(context, latest);
+        if (mounted && added > 0) {
+          snack(context, L.t('latest_added').replaceAll('{n}', '$added'));
+        }
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busyFeed = null);
+    }
+  }
+
+  bool _subscribed(PresetFeed p) =>
+      store.subscriptions.any((s) => s.feedUrl == p.feedUrl);
+
+  /// Deterministic cover block (catalog has no artwork URLs; the
+  /// real cover shows once subscribed). Color from the title hash.
+  Widget _cover(PresetFeed p, {double height = 72, bool side = false}) {
+    final hue = (p.title.hashCode.abs() % 360).toDouble();
+    final color = HSLColor.fromAHSL(1, hue, 0.45, 0.42).toColor();
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: side
+            ? const BorderRadius.horizontal(left: Radius.circular(12))
+            : const BorderRadius.vertical(top: Radius.circular(12)),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        p.title.characters.first,
+        style: const TextStyle(
+            color: Colors.white, fontSize: 30, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Widget _featuredCard(PresetFeed p) {
+    final busy = _busyFeed == p.feedUrl;
+    return SizedBox(
+      width: 176,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        margin: const EdgeInsets.only(right: 12),
+        child: InkWell(
+          onTap: busy ? null : () => _openPreset(p),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _cover(p),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(p.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall),
+                    Text(
+                        '${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
+                        style: Theme.of(context).textTheme.bodySmall),
+                    const SizedBox(height: 2),
+                    Text(p.desc(L.isZh),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Row(
+                children: [
+                  IconButton(
+                    icon: Icon(_subscribed(p)
+                        ? Icons.check_circle
+                        : Icons.add_circle_outline),
+                    tooltip:
+                        _subscribed(p) ? L.t('subscribed') : L.t('subscribe'),
+                    onPressed: busy ? null : () => _openPreset(p),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.play_circle_outline),
+                    tooltip: L.t('play_latest'),
+                    onPressed: busy ? null : () => _playLatest(p),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.playlist_add),
+                    tooltip: L.t('add_to_playlist'),
+                    onPressed: busy ? null : () => _addLatest(p),
+                  ),
+                  if (busy)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _railCard(PresetFeed p) {
+    final busy = _busyFeed == p.feedUrl;
+    return SizedBox(
+      width: 248,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        margin: const EdgeInsets.only(right: 12),
+        child: InkWell(
+          onTap: busy ? null : () => _openPreset(p),
+          child: Row(
+            children: [
+              SizedBox(width: 64, height: 88, child: _cover(p, height: 88, side: true)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(p.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall),
+                    Text(p.desc(L.isZh),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(_subscribed(p)
+                    ? Icons.check_circle
+                    : Icons.add_circle_outline),
+                tooltip:
+                    _subscribed(p) ? L.t('subscribed') : L.t('subscribe'),
+                onPressed: busy ? null : () => _openPreset(p),
+              ),
+              IconButton(
+                icon: const Icon(Icons.play_circle_outline),
+                tooltip: L.t('play_latest'),
+                onPressed: busy ? null : () => _playLatest(p),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final lang = L.isZh ? 'zh' : 'en';
+    final featured = homeRecommendations(lang).take(12).toList();
+    final byCategory = catalogByCategory(lang);
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       children: [
-        Text(L.t('tagline'),
-            style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _ctrl,
-                decoration: InputDecoration(hintText: L.t('paste_hint')),
-                onSubmitted: (_) => _go(),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.content_paste),
-              tooltip: L.t('paste'),
-              onPressed: () async {
-                final d = await Clipboard.getData(Clipboard.kTextPlain);
-                if (d?.text != null) _ctrl.text = d!.text!;
-              },
-            ),
-            FilledButton(
-              onPressed: _busy ? null : _go,
-              child: Text(_busy ? '…' : L.t('go')),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.menu_book_outlined),
-            title: Text(L.t('text_listen')),
-            subtitle: Text(L.t('text_listen_sub')),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const TextBookPage())),
-          ),
-        ),
-        const SizedBox(height: 16),
-        _section(context, L.t('continue')),
-        if (store.recent.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_continue'),
-                style: Theme.of(context).textTheme.bodySmall),
-          ),
-        for (final t in store.recent.take(8))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: _art(t.artwork),
-            title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(_progressLabel(t),
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: const Icon(Icons.play_arrow),
-            onTap: () => player.playTracks([t], 0),
-          ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(child: _section(context, L.t('subscriptions'))),
-            IconButton(
-              icon: const Icon(Icons.add),
-              tooltip: L.t('add_feed'),
-              onPressed: () => _addFeed(context),
-            ),
-          ],
-        ),
-        if (store.subscriptions.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_subs'),
-                style: Theme.of(context).textTheme.bodySmall),
-          ),
-        for (final s in store.subscriptions)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: _art(s.artwork),
-            title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${s.episodes.length} ${L.t('episodes')}'),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
-          ),
-        const SizedBox(height: 16),
-        _section(context, L.t('presets')),
+        // Recommendations first screen: header + featured rail.
         Padding(
-          padding: const EdgeInsets.only(bottom: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(L.t('recommendations'),
+                    style: Theme.of(context).textTheme.headlineSmall),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const CatalogPage())),
+                child: Text(
+                    '${L.t('view_all')} ${presetFeeds.length} ›'),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(L.t('presets_hint'),
               style: Theme.of(context).textTheme.bodySmall),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.explore_outlined),
-            title: Text(L.t('catalog_browse')),
-            subtitle: Text(
-                '${presetFeeds.length} · ${presetFeeds.where((p) => p.lang == 'zh').length} 中文 / ${presetFeeds.where((p) => p.lang == 'en').length} EN'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const CatalogPage())),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 232,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: featured.length,
+            itemBuilder: (_, i) => _featuredCard(featured[i]),
           ),
         ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(child: _section(context, L.t('playlists'))),
-            IconButton(
-              icon: const Icon(Icons.upload_file_outlined),
-              tooltip: L.t('import_playlist'),
-              onPressed: _importPlaylist,
-            ),
-            IconButton(
-              icon: const Icon(Icons.add),
-              tooltip: L.t('create_playlist'),
-              onPressed: () => createPlaylistDialog(context),
-            ),
-          ],
+        const SizedBox(height: 12),
+        // Compact link parse, right under the recommendations.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  decoration: InputDecoration(
+                      hintText: L.t('paste_hint'), isDense: true),
+                  onSubmitted: (_) => _go(),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.content_paste),
+                tooltip: L.t('paste'),
+                onPressed: () async {
+                  final d = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (d?.text != null) _ctrl.text = d!.text!;
+                },
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _go,
+                child: Text(_busy ? '…' : L.t('go')),
+              ),
+            ],
+          ),
         ),
-        if (store.playlists.isEmpty)
+        // Category rails.
+        for (final e in byCategory.entries) ...[
+          const SizedBox(height: 18),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_playlist'),
-                style: Theme.of(context).textTheme.bodySmall),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _section(
+                context,
+                L.isZh
+                    ? catalogCategories[e.key]!.$1
+                    : catalogCategories[e.key]!.$2),
           ),
-        for (final p in store.playlists)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.queue_music),
-            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
-            trailing: IconButton(
-              icon: const Icon(Icons.ios_share_outlined),
-              tooltip: L.t('export_share'),
-              onPressed: () => showPlaylistExport(context, p),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 92,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: e.value.length,
+              itemBuilder: (_, i) => _railCard(e.value[i]),
             ),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => PlaylistPage(playlist: p))),
           ),
+        ],
+        const SizedBox(height: 24),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (store.recent.isNotEmpty) ...[
+                _section(context, L.t('continue')),
+                for (final t in store.recent.take(8))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: _art(t.artwork),
+                    title: Text(t.title,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(_progressLabel(t),
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.play_arrow),
+                    onTap: () => player.playTracks([t], 0),
+                  ),
+                const SizedBox(height: 16),
+              ],
+              Row(
+                children: [
+                  Expanded(child: _section(context, L.t('subscriptions'))),
+                  IconButton(
+                    icon: const Icon(Icons.add),
+                    tooltip: L.t('add_feed'),
+                    onPressed: () => _addFeed(context),
+                  ),
+                ],
+              ),
+              if (store.subscriptions.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(L.t('empty_subs'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              for (final s in store.subscriptions)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: _art(s.artwork),
+                  title: Text(s.title,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${s.episodes.length} ${L.t('episodes')}'),
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
+                ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(child: _section(context, L.t('playlists'))),
+                  IconButton(
+                    icon: const Icon(Icons.upload_file_outlined),
+                    tooltip: L.t('import_playlist'),
+                    onPressed: _importPlaylist,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add),
+                    tooltip: L.t('create_playlist'),
+                    onPressed: () => createPlaylistDialog(context),
+                  ),
+                ],
+              ),
+              if (store.playlists.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(L.t('empty_playlist'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              for (final p in store.playlists)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.queue_music),
+                  title: Text(p.name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.ios_share_outlined),
+                    tooltip: L.t('export_share'),
+                    onPressed: () => showPlaylistExport(context, p),
+                  ),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => PlaylistPage(playlist: p))),
+                ),
+              const SizedBox(height: 16),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.menu_book_outlined),
+                  title: Text(L.t('text_listen')),
+                  subtitle: Text(L.t('text_listen_sub')),
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const TextBookPage())),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

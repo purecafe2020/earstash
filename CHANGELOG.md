@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Home redesign: curated recommendations are the first screen —
+  featured horizontal card rail (cover block, title, category,
+  one-tap subscribe / play latest / add to playlist), compact
+  link-parse row under it, then per-category rails; continue /
+  subscriptions / playlists / text-to-audiobook moved below.
+  Preferred language leads the rails. Audit guards the order.
+
 - Windows local build: `/utf-8` compile option (directory scope,
   before plugins) so plugin sources build on Chinese Windows
   codepage 936 instead of failing C4819-as-error in

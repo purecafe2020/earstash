@@ -68,6 +68,28 @@ List<PresetFeed> filterCatalog({
   }).toList();
 }
 
+/// Home recommendations: the user's language first (zh UI sees the
+/// 13 zh feeds before en, and vice versa), catalog order preserved.
+List<PresetFeed> homeRecommendations(String preferredLang) => [
+      ...presetFeeds.where((p) => p.lang == preferredLang),
+      ...presetFeeds.where((p) => p.lang != preferredLang),
+    ];
+
+/// Catalog grouped by category for the home rails, in
+/// [catalogCategories] order, preferred language first per rail.
+Map<String, List<PresetFeed>> catalogByCategory(String preferredLang) {
+  final out = <String, List<PresetFeed>>{};
+  for (final key in catalogCategories.keys) {
+    final items = presetFeeds.where((p) => p.categoryKey == key).toList()
+      ..sort((a, b) {
+        int rank(PresetFeed p) => p.lang == preferredLang ? 0 : 1;
+        return rank(a).compareTo(rank(b));
+      });
+    if (items.isNotEmpty) out[key] = items;
+  }
+  return out;
+}
+
 const presetFeeds = <PresetFeed>[
   PresetFeed(
     title: '晚点聊 LateTalk',

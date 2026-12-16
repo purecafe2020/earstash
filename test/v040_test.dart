@@ -39,6 +39,32 @@ void main() {
       }
     });
 
+    test('home recommendations: preferred language first, all feeds', () {
+      final zh = homeRecommendations('zh');
+      expect(zh.length, presetFeeds.length);
+      expect(zh.take(13).every((p) => p.lang == 'zh'), isTrue);
+      expect(zh.skip(13).every((p) => p.lang == 'en'), isTrue);
+      final en = homeRecommendations('en');
+      expect(en.take(21).every((p) => p.lang == 'en'), isTrue);
+      expect(en.map((p) => p.feedUrl).toSet().length, presetFeeds.length);
+    });
+
+    test('catalogByCategory: every feed once, category order kept', () {
+      final byCat = catalogByCategory('zh');
+      expect(byCat.keys.toList(),
+          catalogCategories.keys.where(byCat.containsKey).toList());
+      final all = byCat.values.expand((e) => e).toList();
+      expect(all.length, presetFeeds.length);
+      for (final e in byCat.entries) {
+        expect(e.value.every((p) => p.categoryKey == e.key), isTrue);
+        // zh feeds lead each rail for a zh UI.
+        final firstEn = e.value.indexWhere((p) => p.lang == 'en');
+        if (firstEn >= 0) {
+          expect(e.value.skip(firstEn).every((p) => p.lang == 'en'), isTrue);
+        }
+      }
+    });
+
     test('filter by language, category and search text', () {
       expect(filterCatalog(lang: 'zh').every((p) => p.lang == 'zh'), isTrue);
       expect(filterCatalog(lang: 'zh').length, 13);
