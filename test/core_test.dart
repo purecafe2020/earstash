@@ -112,7 +112,12 @@ ${'正文三。' * 100}
 
   group('LinkResolver compliance', () {
     test('closed platforms refused', () {
-      expect(LinkResolver.isClosed('https://www.ximalaya.com/sound/1'), isTrue);
+      // Ximalaya: public free /sound/ pages attempted via og:audio,
+      // albums/paywalled closed (2026-12-16 policy).
+      expect(LinkResolver.classify('https://www.ximalaya.com/sound/1'),
+          LinkKind.publicPage);
+      expect(LinkResolver.classify('https://www.ximalaya.com/album/1'),
+          LinkKind.closed);
       expect(LinkResolver.isClosed('https://music.163.com/song?id=1'), isTrue);
       expect(LinkResolver.isClosed('https://www.bilibili.com/video/BV1xx'), isFalse);
     });

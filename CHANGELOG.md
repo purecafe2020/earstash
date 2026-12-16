@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Parsing expansion (compliant public only): Xiaoyuzhou episode
+  (og:audio) and podcast pages (latest public episode), Apple
+  Podcasts episode/show via public iTunes lookup, Ximalaya public
+  free /sound/ pages when og:audio is published. Spotify/Douyin/
+  Yunting/SoundCloud have no public full audio -> honest
+  unsupported message listing supported types. No login/paywall
+  bypass anywhere.
+
 - Home fixes (2026-12-16 screenshot): recommendations are compact
   list rows (X follow-suggestion style, ~52px avatar, title +
   one-line desc, play + subscribe; 1/2/3 columns by width)

@@ -219,6 +219,14 @@ check("home: continue rail height clears 3px overflow",
       "homeContinueRailHeight = 100" in layout
       and "height: homeContinueRailHeight" in home)
 
+resolver = read("lib/core/link_resolver.dart")
+check("parse: xiaoyuzhou/apple/ximalaya-public, spotify/douyin honest",
+      "parsePublicPage" in resolver and "parseAppleLookup" in resolver
+      and "xiaoyuzhoufm.com" in resolver
+      and "podcasts.apple.com" in resolver
+      and "spotify.com" in resolver
+      and "public_page_failed" in read("lib/core/i18n.dart"))
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

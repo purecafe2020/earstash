@@ -10,11 +10,11 @@ import 'models.dart';
 /// Closed/paywalled platforms are refused honestly, never parsed:
 /// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc. No login state is
 /// read or stored; Bilibili guest buvid is memory-only.
-enum LinkKind { bilibili, youtube, feed, directAudio, closed, unsupported }
+enum LinkKind { bilibili, youtube, feed, directAudio, publicPage, applePodcasts, closed, unsupported }
 
 class LinkResolver {
   static const _closedHosts = [
-    'fanqie', 'fqnovel', 'ximalaya', 'music.163.com', 'y.qq.com',
+    'fanqie', 'fqnovel', 'music.163.com', 'y.qq.com',
     'kugou', 'kuwo', 'migu', 'qidian', 'jjwxc',
   ];
 
@@ -45,6 +45,25 @@ class LinkResolver {
         host.contains('youtube-nocookie.com')) {
       return LinkKind.youtube;
     }
+    // Public pages exposing og:audio (no login): Xiaoyuzhou
+    // episode/podcast, Ximalaya public free episode (/sound/).
+    // Ximalaya albums/paywalled stay closed below.
+    if (host.contains('xiaoyuzhoufm.com')) return LinkKind.publicPage;
+    if (host.contains('ximalaya.com')) {
+      return uri.path.contains('/sound/')
+          ? LinkKind.publicPage
+          : LinkKind.closed;
+    }
+    if (host == 'podcasts.apple.com') return LinkKind.applePodcasts;
+    // Spotify/Douyin/Yunting/SoundCloud: no public full audio
+    // (preview only / video / login) -> honest unsupported.
+    if (host.contains('spotify.com') ||
+        host.contains('douyin.com') ||
+        host.contains('soundcloud.com') ||
+        host.contains('yunting') ||
+        host.contains('cnr.cn')) {
+      return LinkKind.unsupported;
+    }
     final path = uri.path.toLowerCase();
     if (RegExp(r'\.(mp3|m4a|aac|flac|ogg|opus|wav|m4b)$').hasMatch(path)) {
       return LinkKind.directAudio;
@@ -62,7 +81,6 @@ class LinkResolver {
         host.startsWith('rss.') ||
         host.startsWith('feed.') ||
         url.contains('/podcast') ||
-        url.contains('xiaoyuzhoufm.com/podcast') ||
         url.contains('feed.xyzfm.space');
   }
 
@@ -85,10 +103,139 @@ class LinkResolver {
           source: TrackSource.link,
           headers: const {'User-Agent': _ua},
         );
+      case LinkKind.publicPage:
+        return _publicPage(extractUrl(input)!);
+      case LinkKind.applePodcasts:
+        return _applePodcasts(extractUrl(input)!);
       case LinkKind.feed:
       case LinkKind.unsupported:
         throw Exception(L.t('unsupported_link'));
     }
+  }
+
+
+  // ---- Public page og:audio (Xiaoyuzhou / Ximalaya free) ----
+  // Only metadata the page itself publishes to anonymous visitors.
+  // No login, no paywall bypass: if og:audio is absent we refuse.
+  static String? _og(String html, String prop) {
+    final patterns = [
+      RegExp('property="og:$prop"[^>]*content="([^"]*)"'),
+      RegExp('content="([^"]*)"[^>]*property="og:$prop"'),
+      RegExp('name="og:$prop"[^>]*content="([^"]*)"'),
+    ];
+    for (final re in patterns) {
+      final m = re.firstMatch(html);
+      if (m != null && m.group(1)!.isNotEmpty) {
+        return _unescapeHtml(m.group(1)!);
+      }
+    }
+    return null;
+  }
+
+  static String _unescapeHtml(String s) => s
+      .replaceAll('&amp;', '&')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>');
+
+  /// Pure parser (unit-tested): public page HTML -> track.
+  /// Xiaoyuzhou podcast pages have no og:audio; their public
+  /// __NEXT_DATA__ lists episode mp3s, first = latest episode.
+  static Track? parsePublicPage(String url, String html) {
+    var audio = _og(html, 'audio');
+    if (audio == null && url.contains('xiaoyuzhoufm.com')) {
+      audio = RegExp(r'https://media\.xyzcdn\.net/[^"\\ ]+\.mp3')
+          .firstMatch(html)
+          ?.group(0);
+    }
+    if (audio == null || audio.isEmpty) return null;
+    final host = Uri.tryParse(url)?.host ?? '';
+    return Track(
+      id: 'page:$url',
+      title: _og(html, 'title') ?? url,
+      subtitle: host.contains('xiaoyuzhou')
+          ? '小宇宙'
+          : host.contains('ximalaya')
+              ? '喜马拉雅'
+              : host,
+      uri: audio,
+      artwork: _og(html, 'image'),
+      source: TrackSource.link,
+      headers: const {'User-Agent': _ua},
+    );
+  }
+
+  static Future<Track> _publicPage(String url) async {
+    final http.Response res;
+    try {
+      res = await http.get(Uri.parse(url), headers: {
+        'User-Agent': _biliUa,
+        'Accept': 'text/html',
+      }).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw Exception(L.t('public_page_failed'));
+    }
+    if (res.statusCode != 200) {
+      throw Exception(L.t('public_page_failed'));
+    }
+    final track = parsePublicPage(url, utf8.decode(res.bodyBytes, allowMalformed: true));
+    if (track == null) throw Exception(L.t('public_page_failed'));
+    return track;
+  }
+
+  // ---- Apple Podcasts via public iTunes lookup API ----
+  // Episode link (?i=<episodeId>) or podcast link (id<showId>,
+  // latest episode). episodeUrl is the public RSS enclosure.
+  static Track? parseAppleLookup(String url, String body) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } catch (_) {
+      return null;
+    }
+    if (decoded is! Map) return null;
+    final results = decoded['results'];
+    if (results is! List) return null;
+    for (final r in results) {
+      if (r is Map && r['kind'] == 'podcast-episode' &&
+          (r['episodeUrl'] as String?)?.isNotEmpty == true) {
+        return Track(
+          id: 'apple:${r['trackId']}',
+          title: (r['trackName'] as String?) ?? url,
+          subtitle: (r['collectionName'] as String?) ?? 'Apple Podcasts',
+          uri: r['episodeUrl'] as String,
+          artwork: r['artworkUrl600'] as String?,
+          source: TrackSource.link,
+          headers: const {'User-Agent': _ua},
+        );
+      }
+    }
+    return null;
+  }
+
+  static Future<Track> _applePodcasts(String url) async {
+    final uri = Uri.parse(url);
+    final episodeId = uri.queryParameters['i'];
+    final showId = RegExp(r'id(\d+)').firstMatch(uri.path)?.group(1);
+    final lookup = episodeId != null
+        ? 'https://itunes.apple.com/lookup?id=$episodeId'
+        : showId != null
+            ? 'https://itunes.apple.com/lookup?id=$showId&entity=podcastEpisode&limit=1'
+            : null;
+    if (lookup == null) throw Exception(L.t('public_page_failed'));
+    final http.Response res;
+    try {
+      res = await http.get(Uri.parse(lookup),
+          headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw Exception(L.t('public_page_failed'));
+    }
+    final track = res.statusCode == 200
+        ? parseAppleLookup(url, utf8.decode(res.bodyBytes, allowMalformed: true))
+        : null;
+    if (track == null) throw Exception(L.t('public_page_failed'));
+    return track;
   }
 
   // ---- Bilibili: guest buvid + WBI-signed playurl, DASH best audio ----
