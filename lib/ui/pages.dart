@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import '../core/chapter_split.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/export.dart';
 import '../core/rss.dart';
 import '../main.dart';
 import 'player_page.dart';
+import 'share_actions.dart';
 
 class PodcastPage extends StatefulWidget {
   final Subscription sub;
@@ -32,6 +34,7 @@ class _PodcastPageState extends State<PodcastPage> {
           durationSec: e.durationSec,
           transcriptUrl: tr?.url,
           transcriptType: tr?.type,
+          published: e.published,
         );
       }).toList();
 
@@ -64,6 +67,37 @@ class _PodcastPageState extends State<PodcastPage> {
               icon: const Icon(Icons.refresh),
               tooltip: L.t('refresh'),
               onPressed: _busy ? null : _refresh),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.ios_share_outlined),
+            tooltip: L.t('export_share'),
+            onSelected: (v) async {
+              if (!context.mounted) return;
+              if (v == 'copy_url') await copyText(context, sub.feedUrl);
+              if (v == 'copy_rss' && context.mounted) {
+                await copyText(
+                    context, RssFeedGen.fromSubscription(sub).content);
+              }
+              if (v == 'save_rss' && context.mounted) {
+                await saveTextFile(context, '${sub.title}.rss.xml',
+                    RssFeedGen.fromSubscription(sub).content);
+              }
+              if (v == 'latest' && context.mounted) {
+                final latest = sub.episodes
+                    .take(10)
+                    .map((e) => episodeTrack(sub, e))
+                    .toList();
+                await addTracksToPlaylist(context, latest);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                  value: 'copy_url', child: Text(L.t('copy_feed_url'))),
+              PopupMenuItem(value: 'copy_rss', child: Text(L.t('copy_rss'))),
+              PopupMenuItem(value: 'save_rss', child: Text(L.t('save_rss'))),
+              PopupMenuItem(
+                  value: 'latest', child: Text(L.t('add_to_playlist'))),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: L.t('delete'),
@@ -90,7 +124,18 @@ class _PodcastPageState extends State<PodcastPage> {
               if (p != null && !p.finished && p.durationSec != null)
                 '${((p.durationSec! - p.positionSec) / 60).ceil()} ${L.t('minutes')} ${L.t('left')}',
             ].join(' · ')),
-            trailing: const Icon(Icons.play_arrow),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.playlist_add),
+                  tooltip: L.t('add_to_playlist'),
+                  onPressed: () =>
+                      addTracksToPlaylist(context, [_tracks[i]]),
+                ),
+                const Icon(Icons.play_arrow),
+              ],
+            ),
             onTap: () async {
               await player.playTracks(_tracks, i);
               if (context.mounted) {
@@ -200,9 +245,8 @@ class _TextBookPageState extends State<TextBookPage> {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.auto_awesome_outlined),
-            title: Text(L.t('premium_voice')),
-            subtitle: Text(L.t('premium_voice_sub')),
-            trailing: const Chip(label: Text('Pro')),
+            title: Text(L.t('byo_voice')),
+            subtitle: Text(L.t('byo_voice_sub')),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -273,53 +317,3 @@ class BookPage extends StatelessWidget {
   }
 }
 
-class ProPage extends StatelessWidget {
-  const ProPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(L.t('pro'))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(L.t('pro_sub'),
-              style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 16),
-          for (final f in L.isZh
-              ? const [
-                  '链接解析：Bilibili / YouTube 公开链接 → 纯音频熄屏听',
-                  '自有书库聚合：本地文件 + 文字转听书统一队列',
-                  '高品质 TTS 声音（自备 API 密钥，即将推出）',
-                  '一次买断，一码两台，无订阅',
-                ]
-              : const [
-                  'Link parsing: public Bilibili/YouTube links → audio, screen off',
-                  'Your library: local files + text-to-audiobook, one queue',
-                  'Premium TTS voices (bring your own API key, coming soon)',
-                  'Buy once, 2 devices, no subscription',
-                ])
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.check),
-              title: Text(f),
-            ),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: null, child: Text(L.t('buy'))),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: null, child: Text(L.t('restore'))),
-          const SizedBox(height: 12),
-          Text(L.t('price_note'),
-              style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 8),
-          Text(
-            L.isZh
-                ? '购买入口即将开放（MVP 骨架阶段，功能先行验证）。'
-                : 'Purchase opens soon (MVP skeleton; validating features first).',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    );
-  }
-}

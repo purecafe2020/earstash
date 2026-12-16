@@ -53,12 +53,18 @@ class LinkResolver {
     return LinkKind.unsupported;
   }
 
-  static bool looksLikeFeed(String url) =>
-      url.contains('.xml') ||
-      url.contains('/feed') ||
-      url.contains('rss') ||
-      url.contains('xiaoyuzhoufm.com/podcast') ||
-      url.contains('feed.xyzfm.space');
+  static bool looksLikeFeed(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return url.contains('.xml') ||
+        url.contains('/feed') ||
+        url.contains('rss') ||
+        host.startsWith('feeds.') ||
+        host.startsWith('rss.') ||
+        host.startsWith('feed.') ||
+        url.contains('/podcast') ||
+        url.contains('xiaoyuzhoufm.com/podcast') ||
+        url.contains('feed.xyzfm.space');
+  }
 
   static Future<Track> resolve(String input) async {
     switch (classify(input)) {

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 — Free aggregation pivot (2026-12-16)
+
+- Pure FREE app: Pro/paid placeholders and gating UI removed
+  (no buyout, no license key, no paywall). BYO-key AI subtitles
+  remain user-key features billing to the user's own provider.
+- Curated catalog: 34 excellent public podcast RSS feeds
+  (13 zh + 21 en, categorized, searchable, language/category
+  filters), every URL verified live 2026-12-16 (HTTP 200 + RSS
+  XML + enclosures). One-tap subscribe, or add the latest
+  10 episodes to a playlist.
+- Playlists: build your own from catalog/subscriptions/parsed
+  links; play, reorder, rename, delete; share/export as text,
+  OPML (round-trips back in), RSS 2.0, and M3U. Import playlist
+  OPML; subscription OPML import/export unchanged.
+- Link parsing paired with RSS conversion: a parsed link (or a
+  whole playlist/subscription) exports as valid RSS 2.0 with
+  proper enclosure types and XML escaping. Honest note in-app:
+  podcast enclosures are stable, signed Bilibili/YouTube stream
+  URLs expire, so that RSS is a snapshot.
+- Push-stream: no fake RTMP. Export the playlist as M3U and hand
+  it to OBS/ffmpeg or another push tool.
+- TTS, subtitles (3 layers) and update check unchanged.
+
 ## 0.3.1 — First real post-0.1.0 build (2026-12-14)
 
 - Root cause found by inspecting the shipped v0.3.0 Windows zip:

@@ -134,6 +134,31 @@ check("updater: manual failure dialog shows link",
 check("pubspec: url_launcher for opening download page",
       "url_launcher" in pubspec)
 
+# 9. Free aggregation pivot (v0.4.0): no paid tier anywhere in lib/,
+#    curated catalog present and sizable, export module wired.
+lib_src = "\n".join(
+    f.read_text(encoding="utf-8")
+    for f in sorted((ROOT / "lib").rglob("*.dart")))
+for banned in ["Earstash Pro", "ProPage", "Gumroad", "99.99", "19.99",
+               "小豆", "一次买断", "Buy once", "workspace_premium",
+               "premium_voice"]:
+    check(f"free: lib/ has no '{banned}'", banned not in lib_src)
+presets = read("lib/core/presets.dart")
+feed_count = presets.count("feedUrl: 'https://")
+check("catalog: >=30 verified feeds in presets.dart",
+      feed_count >= 30, f"feeds={feed_count}")
+check("catalog: zh+en feeds present",
+      "lang: 'zh'" in presets and "lang: 'en'" in presets)
+export_dart = read("lib/core/export.dart")
+check("export: RSS gen + playlist OPML/M3U/text present",
+      all(k in export_dart for k in
+          ["class RssFeedGen", "class PlaylistExport",
+           "enclosureType", "parseOpml", "m3u"]))
+check("export: UI wired (catalog + playlist + share actions)",
+      all((ROOT / f).exists() for f in
+          ["lib/ui/catalog_page.dart", "lib/ui/playlist_page.dart",
+           "lib/ui/share_actions.dart"]))
+
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

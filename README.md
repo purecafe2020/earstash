@@ -2,22 +2,35 @@
 
 **粘贴链接，熄屏听。** Paste a link. Pocket your phone. Keep listening.
 
-Earstash is a screen-off listening app: podcast RSS, public-link audio
-parsing, your own files, and text-to-audiobook — one queue, one progress,
-buy once. Sister product to ScreenBridge (lnjianlong.com).
+Earstash is a **free** curated aggregation platform for listening:
+excellent domestic + overseas podcast RSS recommended, you pick and
+build your own playlist, then share it or push-export it. Plus
+public-link parsing paired with RSS conversion, your own files, and
+text-to-audiobook — screen-off, one queue, one progress.
+Sister product to ScreenBridge (lnjianlong.com).
 
-## What it does (MVP 0.1.0)
+## What it does (0.4.0)
 
-- **Podcasts**: subscribe by RSS URL (open feeds incl. Xiaoyuzhou-style),
-  episode list, OPML import/export, resume progress.
-- **Link → audio**: paste a public Bilibili / YouTube link, get the audio
-  track, listen with the screen off. Honest errors when a link cannot be
-  resolved (login/region/ciphered).
+- **Curated catalog**: 34 verified zh/en podcast feeds (news, tech,
+  business, interview, culture, comedy, health, games, English
+  learning), searchable with language/category filters. One-tap
+  subscribe, or add the latest episodes to your playlist. Any open
+  RSS URL (incl. Xiaoyuzhou-style) also subscribes by paste.
+- **Playlists**: build your own from catalog, subscriptions and
+  parsed links; share/export as text, OPML (imports back), RSS 2.0
+  or M3U. Subscription OPML import/export included.
+- **Link → audio → RSS**: paste a public Bilibili / YouTube link, get
+  the audio track, listen with the screen off, add it to a playlist,
+  or convert it to an RSS 2.0 feed (copy/save). Honest errors when a
+  link cannot be resolved (login/region/ciphered); signed stream URLs
+  expire, so link-RSS is a snapshot — podcast enclosures are stable.
+- **Push-stream**: no built-in RTMP; export a playlist as M3U and hand
+  it to OBS/ffmpeg or another push tool.
 - **Local files**: import audio files or a whole folder (audiobook by
   folder order), unified queue with everything else.
 - **Text → audiobook**: paste text or import .txt, auto chapter split,
-  system TTS playback with per-chapter progress. Premium voices via your
-  own API key are planned (Pro); cost goes to the provider, no markup.
+  system TTS playback with per-chapter progress. Your-key voices are
+  planned; cost goes to your provider, we never touch it.
 - **Player**: queue, 0.75–3x speed, sleep timer, notification/lock-screen
   controls, background playback, continue-listening.
 - **Design**: neutral light/dark themes (light default, follow-system
@@ -34,11 +47,10 @@ accounts. Content responsibility is the user's.
 
 ## Pricing
 
-One-time buyout, one code / 2 devices, no subscription — same as
-ScreenBridge: **¥99.99** in the Chinese UI (Xiaodou), **$19.99** in
-English/Japanese/Korean UI (Gumroad, USD). Podcast basics, local files,
-queue/speed/sleep/resume are free; link parsing and premium TTS are Pro.
-(Purchase entry opens after MVP validation; skeleton shows pricing only.)
+Free. Everything — catalog, playlists, link parsing, RSS conversion,
+share/push export, TTS, subtitles — with no paywall and no account.
+The only costs that can occur are your own: bring-your-own-key AI
+transcription/translation bills to your provider via your key.
 
 ## Tech
 
@@ -49,6 +61,7 @@ store. No account, no server of ours, data stays on device.
 
 ## Status
 
-MVP skeleton, locally verified: `flutter analyze` clean, unit tests for
-RSS/OPML/chapter-split/progress/compliance. Native playback, background
-service and TTS need on-device verification.
+Locally verified: `flutter analyze`, unit tests for catalog, RSS
+generation, OPML round-trip, M3U, chapter-split, progress and
+compliance. Native playback, background service and TTS need
+on-device verification (Windows/Android).

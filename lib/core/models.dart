@@ -51,6 +51,7 @@ class Track {
   final int? chapterIndex;
   final String? transcriptUrl;
   final String? transcriptType;
+  final DateTime? published; // for RSS export; null when unknown
 
   const Track({
     required this.id,
@@ -65,6 +66,7 @@ class Track {
     this.chapterIndex,
     this.transcriptUrl,
     this.transcriptType,
+    this.published,
   });
 
   Map<String, dynamic> toJson() => {
@@ -80,6 +82,7 @@ class Track {
         'chapterIndex': chapterIndex,
         'transcriptUrl': transcriptUrl,
         'transcriptType': transcriptType,
+        'published': published?.toIso8601String(),
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -99,6 +102,9 @@ class Track {
         chapterIndex: j['chapterIndex'] as int?,
         transcriptUrl: j['transcriptUrl'] as String?,
         transcriptType: j['transcriptType'] as String?,
+        published: j['published'] == null
+            ? null
+            : DateTime.tryParse(j['published'] as String),
       );
 }
 

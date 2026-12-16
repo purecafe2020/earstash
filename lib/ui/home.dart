@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -7,11 +8,15 @@ import 'package:flutter/services.dart';
 import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
+import '../core/export.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
 import '../main.dart';
+import 'catalog_page.dart';
 import 'pages.dart';
+import 'playlist_page.dart';
+import 'share_actions.dart';
 import 'player_page.dart';
 
 class HomeShell extends StatefulWidget {
@@ -148,11 +153,7 @@ class _HomeTabState extends State<_HomeTab> {
         }
       } else {
         final track = await LinkResolver.resolve(input);
-        await player.playTracks([track], 0);
-        if (mounted) {
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => const PlayerPage()));
-        }
+        if (mounted) await _linkActions(track);
       }
       _ctrl.clear();
     } catch (e) {
@@ -165,24 +166,75 @@ class _HomeTabState extends State<_HomeTab> {
     }
   }
 
-  Future<void> _subscribePreset(PresetFeed preset) async {
-    setState(() => _busy = true);
+  /// Parsed link: play, add to a playlist, or convert to RSS.
+  Future<void> _linkActions(Track track) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            ListTile(
+              title: Text(track.title,
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text(track.subtitle),
+            ),
+            ListTile(
+              leading: const Icon(Icons.play_arrow),
+              title: Text(L.t('play_now')),
+              onTap: () async {
+                Navigator.pop(c);
+                await player.playTracks([track], 0);
+                if (mounted) {
+                  Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const PlayerPage()));
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add),
+              title: Text(L.t('add_to_playlist')),
+              onTap: () {
+                Navigator.pop(c);
+                addTracksToPlaylist(context, [track]);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.rss_feed_outlined),
+              title: Text('${L.t('copy_rss')} / ${L.t('save_rss')}'),
+              subtitle: Text(L.t('rss_expiry_note')),
+              onTap: () {
+                Navigator.pop(c);
+                showTrackRssExport(context, track);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _importPlaylist() async {
+    final res = await FilePicker.pickFile(
+        type: FileType.custom, allowedExtensions: ['opml', 'xml']);
+    final path = res?.path;
+    if (path == null) return;
     try {
-      final sub = await Rss.fetch(preset.feedUrl);
-      store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
-      store.subscriptions.insert(0, sub);
+      final playlist =
+          PlaylistExport.parseOpml(await File(path).readAsString());
+      if (playlist == null) {
+        if (mounted) snack(context, L.t('empty_playlist'));
+        return;
+      }
+      store.playlists.insert(0, playlist);
       await store.save();
       if (mounted) {
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+        snack(context,
+            '${playlist.name} · ${playlist.tracks.length} ${L.t('tracks')}');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) snack(context, '$e');
     }
   }
 
@@ -223,7 +275,6 @@ class _HomeTabState extends State<_HomeTab> {
             leading: const Icon(Icons.menu_book_outlined),
             title: Text(L.t('text_listen')),
             subtitle: Text(L.t('text_listen_sub')),
-            trailing: const Chip(label: Text('Pro')),
             onTap: () => Navigator.push(context,
                 MaterialPageRoute(builder: (_) => const TextBookPage())),
           ),
@@ -279,35 +330,52 @@ class _HomeTabState extends State<_HomeTab> {
           child: Text(L.t('presets_hint'),
               style: Theme.of(context).textTheme.bodySmall),
         ),
-        for (final preset in presetFeeds)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(
-                child: Icon(Icons.podcasts, size: 18)),
-            title: Text(preset.title,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.explore_outlined),
+            title: Text(L.t('catalog_browse')),
             subtitle: Text(
-                '${preset.lang == 'zh' ? '中文' : 'EN'} · ${preset.category(L.isZh)}'),
-            trailing: store.subscriptions
-                    .any((s) => s.feedUrl == preset.feedUrl)
-                ? Chip(label: Text(L.t('subscribed')))
-                : IconButton(
-                    icon: const Icon(Icons.add_circle_outline),
-                    tooltip: L.t('subscribe'),
-                    onPressed: _busy ? null : () => _subscribePreset(preset),
-                  ),
+                '${presetFeeds.length} · ${presetFeeds.where((p) => p.lang == 'zh').length} 中文 / ${presetFeeds.where((p) => p.lang == 'en').length} EN'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const CatalogPage())),
           ),
+        ),
         const SizedBox(height: 16),
-        _section(context, L.t('playlists')),
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('playlists'))),
+            IconButton(
+              icon: const Icon(Icons.upload_file_outlined),
+              tooltip: L.t('import_playlist'),
+              onPressed: _importPlaylist,
+            ),
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: L.t('create_playlist'),
+              onPressed: () => createPlaylistDialog(context),
+            ),
+          ],
+        ),
+        if (store.playlists.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_playlist'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
         for (final p in store.playlists)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.queue_music),
-            title: Text(p.name),
-            subtitle: Text('${p.tracks.length}'),
-            onTap: () {
-              if (p.tracks.isNotEmpty) player.playTracks(p.tracks, 0);
-            },
+            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
+            trailing: IconButton(
+              icon: const Icon(Icons.ios_share_outlined),
+              tooltip: L.t('export_share'),
+              onPressed: () => showPlaylistExport(context, p),
+            ),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => PlaylistPage(playlist: p))),
           ),
       ],
     );
@@ -492,12 +560,9 @@ class _SettingsTab extends StatelessWidget {
       children: [
         Card(
           child: ListTile(
-            leading: const Icon(Icons.workspace_premium_outlined),
-            title: Text(L.t('pro')),
-            subtitle: Text(L.t('pro_sub')),
-            trailing: Text(L.t('buy')),
-            onTap: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => const ProPage())),
+            leading: const Icon(Icons.volunteer_activism_outlined),
+            title: Text(L.t('free_title')),
+            subtitle: Text(L.t('free_sub')),
           ),
         ),
         const SizedBox(height: 16),
@@ -605,7 +670,7 @@ class _SettingsTab extends StatelessWidget {
     final path = await FilePicker.saveFile(
       dialogTitle: L.t('opml_export'),
       fileName: 'earstash-subscriptions.opml',
-      bytes: Uint8List.fromList(Opml.export(store.subscriptions).codeUnits),
+      bytes: Uint8List.fromList(utf8.encode(Opml.export(store.subscriptions))),
     );
     if (path != null && context.mounted) {
       ScaffoldMessenger.of(context)
