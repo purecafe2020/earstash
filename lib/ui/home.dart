@@ -112,13 +112,20 @@ class MiniPlayer extends StatelessWidget {
     return Material(
       color: Theme.of(context).cardColor,
       child: ListTile(
-        leading: const Icon(Icons.graphic_eq),
+        leading: _art(t.artwork),
         title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(t.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: IconButton(
-          icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
-          onPressed: player.toggle,
-        ),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+              icon: const Icon(Icons.skip_previous),
+              onPressed: player.previous),
+          IconButton(
+            icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
+            onPressed: player.toggle,
+          ),
+          IconButton(
+              icon: const Icon(Icons.skip_next), onPressed: player.next),
+        ]),
         onTap: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => const PlayerPage())),
       ),
@@ -299,88 +306,87 @@ class _HomeTabState extends State<_HomeTab> {
   bool _subscribed(PresetFeed p) =>
       store.subscriptions.any((s) => s.feedUrl == p.feedUrl);
 
-  /// Deterministic cover block (catalog has no artwork URLs; the
-  /// real cover shows once subscribed). Color from the title hash.
-  Widget _cover(PresetFeed p, {double height = 72, bool side = false}) {
+  String? _filter; // null=all, 'zh'/'en', or categoryKey
+
+  /// Real logo (RSS itunes:image) with color-block fallback.
+  Widget _cover(PresetFeed p, {double? height}) {
     final hue = (p.title.hashCode.abs() % 360).toDouble();
-    final color = HSLColor.fromAHSL(1, hue, 0.45, 0.42).toColor();
-    return Container(
+    final fallback = Container(
       height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: side
-            ? const BorderRadius.horizontal(left: Radius.circular(12))
-            : const BorderRadius.vertical(top: Radius.circular(12)),
-      ),
+      color: HSLColor.fromAHSL(1, hue, 0.45, 0.42).toColor(),
       alignment: Alignment.center,
-      child: Text(
-        p.title.characters.first,
-        style: const TextStyle(
-            color: Colors.white, fontSize: 30, fontWeight: FontWeight.w700),
-      ),
+      child: Text(p.title.characters.first,
+          style: const TextStyle(
+              color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
     );
+    if (p.artworkUrl == null) return fallback;
+    return Image.network(p.artworkUrl!,
+        height: height,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : fallback);
   }
 
-  Widget _featuredCard(PresetFeed p) {
+  Widget _gridCard(PresetFeed p) {
     final busy = _busyFeed == p.feedUrl;
-    return SizedBox(
-      width: 176,
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        margin: const EdgeInsets.only(right: 12),
-        child: InkWell(
-          onTap: busy ? null : () => _openPreset(p),
+    final subbed = _subscribed(p);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: busy ? null : () => _openPreset(p),
+        onLongPress: busy ? null : () => _addLatest(p),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _cover(p),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(p.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall),
-                    Text(
-                        '${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
-                        style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 2),
-                    Text(p.desc(L.isZh),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
+              ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: AspectRatio(
+                      aspectRatio: 1.6, child: _cover(p))),
+              const SizedBox(height: 10),
+              Text(p.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 2),
+              Text(p.desc(L.isZh),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall),
               const Spacer(),
               Row(
                 children: [
-                  IconButton(
-                    icon: Icon(_subscribed(p)
-                        ? Icons.check_circle
-                        : Icons.add_circle_outline),
-                    tooltip:
-                        _subscribed(p) ? L.t('subscribed') : L.t('subscribe'),
-                    onPressed: busy ? null : () => _openPreset(p),
+                  Expanded(
+                    child: Text(
+                        '${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.play_circle_outline),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.play_circle_outline, size: 20),
                     tooltip: L.t('play_latest'),
                     onPressed: busy ? null : () => _playLatest(p),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.playlist_add),
-                    tooltip: L.t('add_to_playlist'),
-                    onPressed: busy ? null : () => _addLatest(p),
-                  ),
-                  if (busy)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(fontSize: 12),
                     ),
+                    onPressed: busy ? null : () => _openPreset(p),
+                    child: Text(busy
+                        ? '…'
+                        : subbed
+                            ? L.t('subscribed')
+                            : '+ ${L.t('subscribe')}'),
+                  ),
                 ],
               ),
             ],
@@ -390,244 +396,268 @@ class _HomeTabState extends State<_HomeTab> {
     );
   }
 
-  Widget _railCard(PresetFeed p) {
-    final busy = _busyFeed == p.feedUrl;
-    return SizedBox(
-      width: 248,
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        margin: const EdgeInsets.only(right: 12),
-        child: InkWell(
-          onTap: busy ? null : () => _openPreset(p),
-          child: Row(
-            children: [
-              SizedBox(width: 64, height: 88, child: _cover(p, height: 88, side: true)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(p.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall),
-                    Text(p.desc(L.isZh),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              IconButton(
-                icon: Icon(_subscribed(p)
-                    ? Icons.check_circle
-                    : Icons.add_circle_outline),
-                tooltip:
-                    _subscribed(p) ? L.t('subscribed') : L.t('subscribe'),
-                onPressed: busy ? null : () => _openPreset(p),
-              ),
-              IconButton(
-                icon: const Icon(Icons.play_circle_outline),
-                tooltip: L.t('play_latest'),
-                onPressed: busy ? null : () => _playLatest(p),
-              ),
-            ],
-          ),
+  Widget _chip(String label, String? value) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: _filter == value,
+          visualDensity: VisualDensity.compact,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+          onSelected: (_) => setState(() => _filter = value),
         ),
-      ),
-    );
+      );
+
+  List<PresetFeed> _filtered(String lang) {
+    final all = homeRecommendations(lang);
+    if (_filter == null) return all.take(12).toList();
+    if (_filter == 'zh' || _filter == 'en') {
+      return all.where((p) => p.lang == _filter).toList();
+    }
+    return all.where((p) => p.categoryKey == _filter).toList();
+  }
+
+  String _greeting() {
+    final h = DateTime.now().hour;
+    return L.t(h < 12
+        ? 'greet_morning'
+        : h < 18
+            ? 'greet_afternoon'
+            : 'greet_evening');
   }
 
   @override
   Widget build(BuildContext context) {
     final lang = L.isZh ? 'zh' : 'en';
-    final featured = homeRecommendations(lang).take(12).toList();
-    final byCategory = catalogByCategory(lang);
+    final featured = _filtered(lang);
+    final width = MediaQuery.sizeOf(context).width;
+    final cols = width > 1000 ? 4 : width > 640 ? 3 : 2;
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
-        // Recommendations first screen: header + featured rail.
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(L.t('recommendations'),
-                    style: Theme.of(context).textTheme.headlineSmall),
+        Text(_greeting(),
+            style: Theme.of(context).textTheme.headlineSmall),
+        Text(L.t('greet_sub'),
+            style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 14),
+        // Compact parse/search row (prototype pill).
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ctrl,
+                decoration: InputDecoration(
+                    hintText: L.t('paste_hint'),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999))),
+                onSubmitted: (_) => _go(),
               ),
-              TextButton(
-                onPressed: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const CatalogPage())),
-                child: Text(
-                    '${L.t('view_all')} ${presetFeeds.length} ›'),
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.content_paste),
+              tooltip: L.t('paste'),
+              onPressed: () async {
+                final d = await Clipboard.getData(Clipboard.kTextPlain);
+                if (d?.text != null) _ctrl.text = d!.text!;
+              },
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999))),
+              onPressed: _busy ? null : _go,
+              child: Text(_busy ? '…' : L.t('go')),
+            ),
+          ],
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(L.t('presets_hint'),
-              style: Theme.of(context).textTheme.bodySmall),
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text(L.t('search_note'),
+              style: Theme.of(context).textTheme.labelSmall),
         ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 232,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: featured.length,
-            itemBuilder: (_, i) => _featuredCard(featured[i]),
-          ),
-        ),
-        const SizedBox(height: 12),
-        // Compact link parse, right under the recommendations.
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  decoration: InputDecoration(
-                      hintText: L.t('paste_hint'), isDense: true),
-                  onSubmitted: (_) => _go(),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.content_paste),
-                tooltip: L.t('paste'),
-                onPressed: () async {
-                  final d = await Clipboard.getData(Clipboard.kTextPlain);
-                  if (d?.text != null) _ctrl.text = d!.text!;
-                },
-              ),
-              FilledButton(
-                onPressed: _busy ? null : _go,
-                child: Text(_busy ? '…' : L.t('go')),
-              ),
-            ],
-          ),
-        ),
-        // Category rails.
-        for (final e in byCategory.entries) ...[
-          const SizedBox(height: 18),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _section(
-                context,
-                L.isZh
-                    ? catalogCategories[e.key]!.$1
-                    : catalogCategories[e.key]!.$2),
-          ),
-          const SizedBox(height: 6),
+        if (store.recent.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _section(context, L.t('continue')),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 92,
+            height: 84,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: e.value.length,
-              itemBuilder: (_, i) => _railCard(e.value[i]),
+              itemCount: store.recent.take(8).length,
+              itemBuilder: (_, i) {
+                final t = store.recent[i];
+                final p = store.progress[t.id];
+                return SizedBox(
+                  width: 248,
+                  child: Card(
+                    margin: const EdgeInsets.only(right: 12),
+                    child: InkWell(
+                      onTap: () => player.playTracks([t], 0),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(children: [
+                          _art(t.artwork),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(t.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall),
+                                Text(_progressLabel(t),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall),
+                                if (p != null) ...[
+                                  const SizedBox(height: 6),
+                                  LinearProgressIndicator(
+                                      value: p.fraction, minHeight: 3),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('recommendations'))),
+            TextButton(
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const CatalogPage())),
+              child: Text('${L.t('view_all')} ${presetFeeds.length} ›'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            _chip(L.t('all'), null),
+            _chip('中文', 'zh'),
+            _chip('English', 'en'),
+            for (final e in catalogCategories.entries)
+              _chip(L.isZh ? e.value.$1 : e.value.$2, e.key),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 14,
+            mainAxisSpacing: 14,
+            childAspectRatio: cols == 2 ? 0.78 : 0.82,
+          ),
+          itemCount: featured.length,
+          itemBuilder: (_, i) => _gridCard(featured[i]),
+        ),
         const SizedBox(height: 24),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (store.recent.isNotEmpty) ...[
-                _section(context, L.t('continue')),
-                for (final t in store.recent.take(8))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _art(t.artwork),
-                    title: Text(t.title,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(_progressLabel(t),
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: const Icon(Icons.play_arrow),
-                    onTap: () => player.playTracks([t], 0),
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('subs_updates'))),
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: L.t('add_feed'),
+              onPressed: () => _addFeed(context),
+            ),
+          ],
+        ),
+        if (store.subscriptions.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_subs'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        for (final s in store.subscriptions) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: _art(s.artwork),
+            title: Text(s.title,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(s.episodes.isEmpty
+                ? '${s.episodes.length} ${L.t('episodes')}'
+                : '${s.episodes.first.title} · ${s.episodes.length} ${L.t('episodes')}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: s.episodes.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.play_circle_outline),
+                    tooltip: L.t('play_latest'),
+                    onPressed: () => player.playTracks(
+                        s.episodes
+                            .take(20)
+                            .map((e) => episodeTrack(s, e))
+                            .toList(),
+                        0),
                   ),
-                const SizedBox(height: 16),
-              ],
-              Row(
-                children: [
-                  Expanded(child: _section(context, L.t('subscriptions'))),
-                  IconButton(
-                    icon: const Icon(Icons.add),
-                    tooltip: L.t('add_feed'),
-                    onPressed: () => _addFeed(context),
-                  ),
-                ],
-              ),
-              if (store.subscriptions.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(L.t('empty_subs'),
-                      style: Theme.of(context).textTheme.bodySmall),
-                ),
-              for (final s in store.subscriptions)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: _art(s.artwork),
-                  title: Text(s.title,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${s.episodes.length} ${L.t('episodes')}'),
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
-                ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(child: _section(context, L.t('playlists'))),
-                  IconButton(
-                    icon: const Icon(Icons.upload_file_outlined),
-                    tooltip: L.t('import_playlist'),
-                    onPressed: _importPlaylist,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add),
-                    tooltip: L.t('create_playlist'),
-                    onPressed: () => createPlaylistDialog(context),
-                  ),
-                ],
-              ),
-              if (store.playlists.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(L.t('empty_playlist'),
-                      style: Theme.of(context).textTheme.bodySmall),
-                ),
-              for (final p in store.playlists)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.queue_music),
-                  title: Text(p.name,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.ios_share_outlined),
-                    tooltip: L.t('export_share'),
-                    onPressed: () => showPlaylistExport(context, p),
-                  ),
-                  onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => PlaylistPage(playlist: p))),
-                ),
-              const SizedBox(height: 16),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.menu_book_outlined),
-                  title: Text(L.t('text_listen')),
-                  subtitle: Text(L.t('text_listen_sub')),
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const TextBookPage())),
-                ),
-              ),
-            ],
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
+          ),
+          const Divider(height: 1),
+        ],
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('playlists'))),
+            IconButton(
+              icon: const Icon(Icons.upload_file_outlined),
+              tooltip: L.t('import_playlist'),
+              onPressed: _importPlaylist,
+            ),
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: L.t('create_playlist'),
+              onPressed: () => createPlaylistDialog(context),
+            ),
+          ],
+        ),
+        if (store.playlists.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(L.t('empty_playlist'),
+                style: Theme.of(context).textTheme.bodySmall),
+          ),
+        for (final p in store.playlists)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.queue_music),
+            title: Text(p.name,
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
+            trailing: IconButton(
+              icon: const Icon(Icons.ios_share_outlined),
+              tooltip: L.t('export_share'),
+              onPressed: () => showPlaylistExport(context, p),
+            ),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(
+                    builder: (_) => PlaylistPage(playlist: p))),
+          ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: Text(L.t('text_listen')),
+            subtitle: Text(L.t('text_listen_sub')),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const TextBookPage())),
           ),
         ),
       ],

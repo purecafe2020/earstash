@@ -139,9 +139,20 @@ class _CatalogPageState extends State<CatalogPage> {
                         );
                         final busy = _busyUrl == p.feedUrl;
                         return ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.podcasts, size: 18),
-                          ),
+                          leading: p.artworkUrl == null
+                              ? const CircleAvatar(
+                                  child: Icon(Icons.podcasts, size: 18))
+                              : ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(p.artworkUrl!,
+                                      width: 44,
+                                      height: 44,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) =>
+                                          const CircleAvatar(
+                                              child: Icon(Icons.podcasts,
+                                                  size: 18))),
+                                ),
                           title: Text(
                             p.title,
                             maxLines: 1,
@@ -189,6 +200,8 @@ class _CatalogPageState extends State<CatalogPage> {
     child: ChoiceChip(
       label: Text(label),
       selected: selected,
+      visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       onSelected: (_) => onTap(),
     ),
   );

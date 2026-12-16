@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Prototype batch: home per approved prototype (greeting, parse
+  pill + local-search note, continue-listening rail with progress,
+  recommendations double-column grid — 3/4 cols on wide windows —
+  with real RSS itunes:image logos for all 34 feeds, small category
+  chips, subscription updates list, artwork mini player with
+  prev/next); unified CJK font stack + body 14/1.45; player
+  lyric-style AI subtitles (badge, bilingual/original/translation
+  toggle, current line enlarged, tap-to-seek, faded neighbours);
+  text -> two-host dialogue podcast (BYO-key A/B script, dual-voice
+  TTS alternating, honest single-voice fallback without a key).
+
 - Home redesign: curated recommendations are the first screen —
   featured horizontal card rail (cover block, title, category,
   one-tap subscribe / play latest / add to playlist), compact

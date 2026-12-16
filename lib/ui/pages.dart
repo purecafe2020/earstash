@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../core/ai.dart';
 import '../core/chapter_split.dart';
+import '../core/dialogue.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/export.dart';
@@ -159,6 +161,7 @@ class TextBookPage extends StatefulWidget {
 class _TextBookPageState extends State<TextBookPage> {
   final _title = TextEditingController();
   final _text = TextEditingController();
+  bool _dialogueBusy = false;
 
   ({List<String> titles, List<String> texts}) get _split =>
       ChapterSplit.split(_text.text);
@@ -189,6 +192,50 @@ class _TextBookPageState extends State<TextBookPage> {
     if (mounted) {
       Navigator.pushReplacement(
           context, MaterialPageRoute(builder: (_) => BookPage(book: book)));
+    }
+  }
+
+  /// NotebookLM-style: AI rewrites text as A/B dialogue, dual-voice
+  /// TTS. No key -> honest fallback to single-voice book.
+  Future<void> _generateDialogue() async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    if (!store.ai.configured) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(L.t('dialogue_no_key'))));
+      await _generate();
+      return;
+    }
+    if (text.length > Dialogue.maxInputChars) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(L.t('dialogue_too_long'))));
+      return;
+    }
+    setState(() => _dialogueBusy = true);
+    try {
+      final lines =
+          await Ai.generateDialogue(store.ai, text, zh: L.isZh);
+      final book = TextBook(
+        id: 'book:${DateTime.now().millisecondsSinceEpoch}',
+        title: _title.text.trim().isEmpty
+            ? L.t('dialogue_podcast')
+            : _title.text.trim(),
+        chapterTitles: [L.t('dialogue_podcast')],
+        chapterTexts: [Dialogue.serialize(lines)],
+      );
+      store.books.insert(0, book);
+      await store.save();
+      if (mounted) {
+        Navigator.pushReplacement(
+            context, MaterialPageRoute(builder: (_) => BookPage(book: book)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _dialogueBusy = false);
     }
   }
 
@@ -256,6 +303,26 @@ class _TextBookPageState extends State<TextBookPage> {
           FilledButton(
             onPressed: s.texts.isEmpty ? null : _generate,
             child: Text(L.t('generate')),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.forum_outlined),
+              title: Text(L.t('dialogue_podcast')),
+              subtitle: Text(_dialogueBusy
+                  ? L.t('dialogue_busy')
+                  : L.t('dialogue_sub')),
+              trailing: _dialogueBusy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : FilledButton.tonal(
+                      onPressed:
+                          _text.text.trim().isEmpty ? null : _generateDialogue,
+                      child: Text(L.t('dialogue_generate')),
+                    ),
+            ),
           ),
         ],
       ),

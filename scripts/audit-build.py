@@ -165,20 +165,34 @@ check("windows: /utf-8 before generated_plugins (codepage 936 C4819)",
       and win_cmake.index("/utf-8")
       < win_cmake.index("generated_plugins.cmake"))
 
-# 10. Home: recommendations first screen, not buried under
-#     subscriptions/playlists (Karan screenshot 2026-12-16).
+# 10. Home per prototype (2026-12-16): greeting + parse pill,
+#     continue rail, recommendations double-column grid with real
+#     artwork + small chips, subscription updates, mini player.
 check("home: recommendations before subscriptions/playlists",
       0 <= home.find("L.t('recommendations')")
-      < home.find("L.t('subscriptions')")
+      < home.find("L.t('subs_updates')")
       < home.find("L.t('playlists')"))
-check("home: featured + category horizontal rails wired",
-      home.count("scrollDirection: Axis.horizontal") >= 2
-      and "homeRecommendations" in home
-      and "catalogByCategory" in home
-      and "CatalogPage" in home)
+check("home: grid cards + chips + continue rail wired",
+      "GridView.builder" in home and "ChoiceChip" in home
+      and "homeRecommendations" in home and "CatalogPage" in home
+      and "LinearProgressIndicator" in home)
 check("home: one-tap subscribe/play-latest on cards",
       "_playLatest" in home and "_openPreset" in home
       and "play_latest" in read("lib/core/i18n.dart"))
+check("catalog: real artworkUrl logos on presets + cards",
+      read("lib/core/presets.dart").count("artworkUrl: 'https") >= 34
+      and "p.artworkUrl" in home)
+check("theme: unified CJK font stack",
+      "fontFamilyFallback" in read("lib/core/theme.dart")
+      and "Microsoft YaHei UI" in read("lib/core/theme.dart"))
+player_page = read("lib/ui/player_page.dart")
+check("player: lyric AI subtitles (badge/segmented/tap-seek)",
+      "ai_subs_badge" in player_page and "SegmentedButton" in player_page
+      and "ensureVisible" in player_page)
+check("dialogue: BYO script gen + dual-voice TTS + fallback",
+      "generateDialogue" in read("lib/core/ai.dart")
+      and "_applyVoice" in read("lib/core/player.dart")
+      and "dialogue_no_key" in read("lib/ui/pages.dart"))
 
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "

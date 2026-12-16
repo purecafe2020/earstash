@@ -20,6 +20,8 @@ class _PlayerPageState extends State<PlayerPage> {
   List<SubtitleLine> _lines = const [];
   final _subsScroll = ScrollController();
   int _lastActive = -1;
+  int _subsMode = 0; // 0 bilingual, 1 original, 2 translation
+  final _lineKeys = <int, GlobalKey>{};
 
   String _fmt(Duration d) {
     final h = d.inHours;
@@ -245,49 +247,64 @@ class _PlayerPageState extends State<PlayerPage> {
         child: Icon(Icons.headphones, size: size / 3),
       );
 
+  // Lyric-style AI subtitles (prototype): badge + bilingual/original/
+  // translation segmented toggle, current line enlarged, tap to seek.
   Widget _subsToolbar(Track t) {
-    return Wrap(
-      spacing: 8,
-      alignment: WrapAlignment.center,
-      children: [
-        if (_lines.isEmpty)
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-            label: Text(L.t('ai_transcribe')),
-            onPressed: _subsBusy ? null : () => _aiTranscribe(t),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Chip(
+            avatar: const Icon(Icons.auto_awesome, size: 14),
+            label: Text(L.t('ai_subs_badge')),
+            visualDensity: VisualDensity.compact,
           ),
-        if (_lines.isNotEmpty)
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.translate_outlined, size: 18),
-            label: Text(L.t('ai_translate')),
-            onPressed: _subsBusy ? null : () => _aiTranslate(t),
+          const Spacer(),
+          SegmentedButton<int>(
+            style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11))),
+            segments: [
+              ButtonSegment(value: 0, label: Text(L.t('bilingual'))),
+              ButtonSegment(value: 1, label: Text(L.t('subs_original'))),
+              ButtonSegment(value: 2, label: Text(L.t('subs_translation'))),
+            ],
+            selected: {_subsMode},
+            onSelectionChanged: (s) async {
+              setState(() => _subsMode = s.first);
+              store.bilingualSubtitles = _subsMode == 0;
+              await store.save();
+            },
           ),
-        FilterChip(
-          label: Text(L.t('bilingual')),
-          selected: store.bilingualSubtitles,
-          onSelected: (v) async {
-            store.bilingualSubtitles = v;
-            await store.save();
-            if (mounted) setState(() {});
-          },
-        ),
-      ],
+          if (_lines.isEmpty)
+            IconButton(
+              icon: const Icon(Icons.auto_awesome_outlined),
+              tooltip: L.t('ai_transcribe'),
+              onPressed: _subsBusy ? null : () => _aiTranscribe(t),
+            ),
+          if (_lines.isNotEmpty &&
+              _lines.any((l) => l.translation == null))
+            IconButton(
+              icon: const Icon(Icons.translate_outlined),
+              tooltip: L.t('ai_translate'),
+              onPressed: _subsBusy ? null : () => _aiTranslate(t),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _subsBody(Track t, Duration pos) {
-    if (_subsBusy) {
+    if (_subsBusy && _lines.isEmpty) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const CircularProgressIndicator(),
           const SizedBox(height: 12),
-          Text(_lines.isEmpty
-              ? L.t('loading_subtitles')
-              : L.t('working')),
+          Text(L.t('loading_subtitles')),
         ]),
       );
     }
-    if (_subsError != null) {
+    if (_subsError != null && _lines.isEmpty) {
       return Center(
           child: Padding(
         padding: const EdgeInsets.all(16),
@@ -295,41 +312,111 @@ class _PlayerPageState extends State<PlayerPage> {
       ));
     }
     if (_lines.isEmpty) {
-      return Center(child: Text(L.t('no_transcript')));
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(L.t('no_transcript')),
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+            label: Text(L.t('ai_transcribe')),
+            onPressed: _subsBusy ? null : () => _aiTranscribe(t),
+          ),
+        ]),
+      );
     }
     final active = Subtitles.activeIndex(_lines, pos);
     if (active != _lastActive && active >= 0) {
       _lastActive = active;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_subsScroll.hasClients) {
-          final target = (active * 56.0 - 120)
-              .clamp(0.0, _subsScroll.position.maxScrollExtent);
-          _subsScroll.animateTo(target,
-              duration: const Duration(milliseconds: 300),
+        final key = _lineKeys[active];
+        final ctx = key?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx,
+              alignment: 0.42,
+              duration: const Duration(milliseconds: 350),
               curve: Curves.easeOut);
         }
       });
     }
-    return ListView.builder(
-      controller: _subsScroll,
-      itemCount: _lines.length,
-      itemBuilder: (_, i) {
-        final line = _lines[i];
-        final isActive = i == active;
-        return ListTile(
-          dense: true,
-          selected: isActive,
-          leading: Text(_fmt(line.start),
-              style: Theme.of(context).textTheme.bodySmall),
-          title: Text(line.text,
-              style: TextStyle(
-                  fontWeight: isActive ? FontWeight.bold : null)),
-          subtitle: (store.bilingualSubtitles && line.translation != null)
-              ? Text(line.translation!)
-              : null,
-          onTap: () => player.seek(line.start),
-        );
-      },
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Expanded(
+          child: ShaderMask(
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Colors.black,
+                Colors.black,
+                Colors.transparent
+              ],
+              stops: [0, 0.14, 0.86, 1],
+            ).createShader(rect),
+            blendMode: BlendMode.dstIn,
+            child: ListView.builder(
+              controller: _subsScroll,
+              padding: const EdgeInsets.symmetric(vertical: 90),
+              itemCount: _lines.length,
+              itemBuilder: (_, i) {
+                final line = _lines[i];
+                final isActive = i == active;
+                final dist = (i - active).abs();
+                final opacity =
+                    isActive ? 1.0 : (dist == 1 ? 0.65 : 0.4);
+                final showOrig = _subsMode != 2 || line.translation == null;
+                final showTr = _subsMode != 1 && line.translation != null;
+                return InkWell(
+                  key: _lineKeys.putIfAbsent(i, () => GlobalKey()),
+                  onTap: () => player.seek(line.start),
+                  child: AnimatedOpacity(
+                    opacity: opacity,
+                    duration: const Duration(milliseconds: 300),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 6),
+                      child: Column(
+                        children: [
+                          if (showOrig)
+                            AnimatedDefaultTextStyle(
+                              duration:
+                                  const Duration(milliseconds: 250),
+                              style: TextStyle(
+                                fontSize: isActive ? 17 : 14,
+                                height: 1.45,
+                                fontWeight: isActive
+                                    ? FontWeight.w700
+                                    : FontWeight.normal,
+                                color: isActive
+                                    ? scheme.onSurface
+                                    : scheme.onSurfaceVariant,
+                              ),
+                              child: Text(line.text,
+                                  textAlign: TextAlign.center),
+                            ),
+                          if (showTr)
+                            Text(line.translation!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontSize: isActive ? 13 : 12,
+                                    height: 1.45,
+                                    color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(L.t('subs_tap_hint'),
+              style: Theme.of(context).textTheme.labelSmall),
+        ),
+      ],
     );
   }
 

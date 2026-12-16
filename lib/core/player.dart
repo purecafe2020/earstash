@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'dialogue.dart';
 import 'models.dart';
 import 'store.dart';
 
@@ -87,7 +88,8 @@ class PlayerController extends ChangeNotifier {
   int ttsChapter = 0;
   bool ttsPlaying = false;
   int _ttsChunk = 0;
-  List<String> _ttsChunks = [];
+  List<({String speaker, String text})> _ttsChunks = [];
+  List<Map<String, String>> _ttsVoices = [];
 
   /// Injectable for tests; defaults to the real audio_service init.
   final Future<EarHandler> Function()? _audioInit;
@@ -180,7 +182,7 @@ class PlayerController extends ChangeNotifier {
       if (book == null) return;
       ttsBook = book;
       ttsChapter = t.chapterIndex ?? 0;
-      _ttsChunks = _chunk(book.chapterTexts[ttsChapter]);
+      _ttsChunks = _chunkDialogue(book.chapterTexts[ttsChapter]);
       _ttsChunk = 0;
       if (resume) {
         final p = store.progress[t.id];
@@ -226,8 +228,23 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Dialogue chapters keep A/B speakers per chunk; plain text is
+  /// single-voice (speaker 'A'). Long lines split at sentences.
+  List<({String speaker, String text})> _chunkDialogue(String text) {
+    final lines = Dialogue.parseScript(text);
+    if (lines.isEmpty) {
+      return [for (final c in _chunk(text)) (speaker: 'A', text: c)];
+    }
+    final out = <({String speaker, String text})>[];
+    for (final l in lines) {
+      for (final c in _chunk(l.text)) {
+        out.add((speaker: l.speaker, text: c));
+      }
+    }
+    return out;
+  }
+
   List<String> _chunk(String text) {
-    // Sentence-ish chunks so pause/resume granularity is sane.
     final parts = text
         .split(RegExp(r'(?<=[。！？.!?…])\s*'))
         .where((e) => e.trim().isNotEmpty)
@@ -252,11 +269,37 @@ class PlayerController extends ChangeNotifier {
     }
     ttsPlaying = true;
     notifyListeners();
-    await _tts.setLanguage(
-        RegExp(r'[\u4e00-\u9fff]').hasMatch(_ttsChunks[_ttsChunk])
-            ? 'zh-CN'
-            : 'en-US');
-    await _tts.speak(_ttsChunks[_ttsChunk]);
+    final chunk = _ttsChunks[_ttsChunk];
+    final zh = RegExp(r'[\u4e00-\u9fff]').hasMatch(chunk.text);
+    await _tts.setLanguage(zh ? 'zh-CN' : 'en-US');
+    await _applyVoice(chunk.speaker, zh);
+    await _tts.speak(chunk.text);
+  }
+
+  /// Dual voice: two distinct system voices for the language when
+  /// available; otherwise pitch-shift B so hosts still differ.
+  Future<void> _applyVoice(String speaker, bool zh) async {
+    try {
+      if (_ttsVoices.isEmpty) {
+        final raw = await _tts.getVoices;
+        if (raw is List) {
+          _ttsVoices = [
+            for (final v in raw)
+              if (v is Map) v.map((k, val) => MapEntry('$k', '$val')),
+          ];
+        }
+      }
+      final want = zh ? 'zh' : 'en';
+      final match = _ttsVoices
+          .where((v) => (v['locale'] ?? '').toLowerCase().startsWith(want))
+          .toList();
+      if (match.length >= 2) {
+        await _tts.setVoice(match[speaker == 'B' ? 1 : 0]);
+        await _tts.setPitch(1.0);
+        return;
+      }
+    } catch (_) {}
+    await _tts.setPitch(speaker == 'B' ? 0.82 : 1.0);
   }
 
   void _onTtsChunkDone() {

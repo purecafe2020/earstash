@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'dialogue.dart';
 import 'subtitles.dart';
 import 'text_decode.dart';
 
@@ -176,6 +177,46 @@ class Ai {
       onProgress?.call(i + slice.length, lines.length);
     }
     return done;
+  }
+
+  /// Text -> two-host dialogue script via the user's chat model.
+  /// Throws honestly when unconfigured / too long / unparseable;
+  /// caller falls back to single-voice reading.
+  static Future<List<DialogueLine>> generateDialogue(
+      AiConfig cfg, String text, {required bool zh}) async {
+    if (!cfg.configured) {
+      throw Exception('AI not configured (Settings → AI subtitles)');
+    }
+    if (text.length > Dialogue.maxInputChars) {
+      throw Exception(
+          'Text is ${text.length} chars; dialogue cap is ${Dialogue.maxInputChars}. Split it.');
+    }
+    final res = await http
+        .post(
+          Uri.parse('${cfg.base}/chat/completions'),
+          headers: {
+            'Authorization': 'Bearer ${cfg.apiKey.trim()}',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': cfg.chatModel,
+            'temperature': 0.7,
+            'messages': [
+              {'role': 'system', 'content': Dialogue.systemPrompt(zh)},
+              {'role': 'user', 'content': text},
+            ],
+          }),
+        )
+        .timeout(const Duration(minutes: 5));
+    if (res.statusCode != 200) {
+      throw Exception(
+          'Dialogue HTTP ${res.statusCode}: ${_snippet(res.body)}');
+    }
+    final lines = Dialogue.parseScript(parseChatContent(res.body));
+    if (lines.isEmpty) {
+      throw Exception('Dialogue script had no A/B lines; try again.');
+    }
+    return lines;
   }
 
   static String langName(String code) => switch (code) {

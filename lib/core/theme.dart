@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 /// Neutral dual theme shared with ScreenBridge design language.
 /// Light default (warm off-white), dark neutral; user selectable.
 class AppTheme {
+  static const fontStack = [
+    'Segoe UI',
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans CJK SC',
+    'Source Han Sans SC',
+  ];
   static const lightBg = Color(0xFFF7F7F5);
   static const darkBg = Color(0xFF101012);
 
@@ -56,6 +65,9 @@ class AppTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      // Unified CJK font stack (prototype): without this Windows
+      // fallback is inconsistent and zh/en baselines drift.
+      fontFamilyFallback: fontStack,
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
@@ -70,12 +82,14 @@ class AppTheme {
             color: text, fontSize: 17, fontWeight: FontWeight.w600),
       ),
       textTheme: TextTheme(
-        headlineSmall:
-            TextStyle(color: text, fontSize: 20, fontWeight: FontWeight.w700),
-        titleMedium:
-            TextStyle(color: text, fontSize: 15, fontWeight: FontWeight.w600),
-        bodyMedium: TextStyle(color: text, fontSize: 13),
-        bodySmall: TextStyle(color: muted, fontSize: 12),
+        headlineSmall: TextStyle(
+            color: text, fontSize: 22, height: 1.3, fontWeight: FontWeight.w700),
+        titleMedium: TextStyle(
+            color: text, fontSize: 16, height: 1.35, fontWeight: FontWeight.w700),
+        titleSmall: TextStyle(
+            color: text, fontSize: 14, height: 1.35, fontWeight: FontWeight.w600),
+        bodyMedium: TextStyle(color: text, fontSize: 14, height: 1.45),
+        bodySmall: TextStyle(color: muted, fontSize: 12, height: 1.45),
         labelSmall: TextStyle(color: muted, fontSize: 11),
       ),
       listTileTheme: ListTileThemeData(
@@ -114,7 +128,8 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: panel,
         side: BorderSide(color: border),
-        labelStyle: TextStyle(color: text, fontSize: 12),
+        labelStyle: TextStyle(color: text, fontSize: 11, height: 1.3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: accent,
