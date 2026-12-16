@@ -9,6 +9,14 @@ target-platform drift).
 """
 import re
 import sys
+
+# Windows console defaults to cp1252; audit details contain CJK/em-dash
+# and crashed preflight on windows-latest (v0.4.0). Force UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -228,6 +236,7 @@ check("parse: xiaoyuzhou/apple/ximalaya-public, spotify/douyin honest",
       and "public_page_failed" in read("lib/core/i18n.dart"))
 
 failed = [r for r in results if not r[1]]
+check("audit: forces UTF-8 stdout (windows cp1252)", "reconfigure(encoding='utf-8'" in read("scripts/audit-build.py"))
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")
 sys.exit(1 if failed else 0)

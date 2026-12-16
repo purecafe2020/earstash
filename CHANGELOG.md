@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 — Windows CI audit fix (2026-12-16)
+
+- Audit preflight forces UTF-8 stdout + PYTHONUTF8 in Windows CI;
+  cp1252 console crashed printing CJK/em-dash details (v0.4.0
+  Windows job failed, Android shipped). Includes Unreleased below.
+
+## Unreleased (in 0.4.1)
 
 - Parsing expansion (compliant public only): Xiaoyuzhou episode
   (og:audio) and podcast pages (latest public episode), Apple
