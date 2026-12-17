@@ -234,10 +234,13 @@ class _HomeTabState extends State<_HomeTab> {
               title: Text(L.t('play_now')),
               onTap: () async {
                 Navigator.pop(c);
-                await player.playTracks([track], 0);
-                if (mounted) {
+                final ok = await player.playTracks([track], 0);
+                if (ok && mounted) {
                   Navigator.push(context,
                       MaterialPageRoute(builder: (_) => const PlayerPage()));
+                } else if (mounted) {
+                  snack(context,
+                      '${L.t('play_failed')}: ${player.lastError ?? ''}');
                 }
               },
             ),
@@ -314,10 +317,12 @@ class _HomeTabState extends State<_HomeTab> {
       }
       final tracks =
           sub.episodes.take(20).map((e) => episodeTrack(sub, e)).toList();
-      await player.playTracks(tracks, 0);
-      if (mounted) {
+      final ok = await player.playTracks(tracks, 0);
+      if (ok && mounted) {
         Navigator.push(context,
             MaterialPageRoute(builder: (_) => const PlayerPage()));
+      } else if (mounted) {
+        snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
       }
     } catch (e) {
       if (mounted) snack(context, '$e');

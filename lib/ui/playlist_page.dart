@@ -94,14 +94,17 @@ class PlaylistPage extends StatelessWidget {
                     onPressed: playlist.tracks.isEmpty
                         ? null
                         : () async {
-                            await player.playTracks(playlist.tracks, 0);
-                            if (context.mounted) {
+                            final ok = await player.playTracks(playlist.tracks, 0);
+                            if (ok && context.mounted) {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => const PlayerPage(),
                                 ),
                               );
+                            } else if (context.mounted) {
+                              snack(context,
+                                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
                             }
                           },
                     icon: const Icon(Icons.play_arrow),
@@ -169,14 +172,17 @@ class PlaylistPage extends StatelessWidget {
                             ],
                           ),
                           onTap: () async {
-                            await player.playTracks(playlist.tracks, i);
-                            if (context.mounted) {
+                            final ok = await player.playTracks(playlist.tracks, i);
+                            if (ok && context.mounted) {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
                                   builder: (_) => const PlayerPage(),
                                 ),
                               );
+                            } else if (context.mounted) {
+                              snack(context,
+                                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
                             }
                           },
                         );

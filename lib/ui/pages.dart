@@ -139,10 +139,13 @@ class _PodcastPageState extends State<PodcastPage> {
               ],
             ),
             onTap: () async {
-              await player.playTracks(_tracks, i);
-              if (context.mounted) {
+              final ok = await player.playTracks(_tracks, i);
+              if (ok && context.mounted) {
                 Navigator.push(context,
                     MaterialPageRoute(builder: (_) => const PlayerPage()));
+              } else if (context.mounted) {
+                snack(context,
+                    '${L.t('play_failed')}: ${player.lastError ?? ''}');
               }
             },
           );
@@ -372,10 +375,13 @@ class BookPage extends StatelessWidget {
               '${book.chapterTexts[i].length} ${L.t('chars')} · ${L.t('est_min').replaceAll('{n}', '${ChapterSplit.estMinutes(book.chapterTexts[i])}')}'),
           trailing: const Icon(Icons.play_arrow),
           onTap: () async {
-            await player.playTracks(tracks, i);
-            if (context.mounted) {
+            final ok = await player.playTracks(tracks, i);
+            if (ok && context.mounted) {
               Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const PlayerPage()));
+            } else if (context.mounted) {
+              snack(context,
+                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
             }
           },
         ),

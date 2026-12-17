@@ -103,6 +103,13 @@ class PlayerController extends ChangeNotifier {
   String? lastError;
   bool get audioReady => handler != null;
 
+  /// True while a track is being loaded (setAudioSource in flight).
+  /// The now-playing page shows [loadingTrack] + a spinner instead of
+  /// a blank page; playTracks also notifies immediately so the mini
+  /// bar appears before the network load finishes.
+  bool loading = false;
+  Track? loadingTrack;
+
   PlayerController(this.store, {this._audioInit});
 
   AudioPlayer get _p => handler!.player;
@@ -159,8 +166,15 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> playTracks(List<Track> tracks, int start,
+  /// Returns true only when the track actually started. Callers must
+  /// not push the now-playing page on false: the queue is rolled
+  /// back, so that page would have nothing to show (blank page bug).
+  Future<bool> playTracks(List<Track> tracks, int start,
       {bool resume = true}) async {
+    loading = true;
+    loadingTrack =
+        (start >= 0 && start < tracks.length) ? tracks[start] : null;
+    notifyListeners();
     final prevQueue = queue, prevIndex = index;
     final prevTotal = queueTotal, prevOffset = queueOffset;
     queueTotal = tracks.length;
@@ -180,17 +194,23 @@ class PlayerController extends ChangeNotifier {
       queue = tracks;
       index = start;
     }
+    var ok = false;
     try {
       await _startCurrent(resume: resume);
       lastError = null;
+      ok = current != null;
     } catch (e) {
       queue = prevQueue;
       index = prevIndex;
       queueTotal = prevTotal;
       queueOffset = prevOffset;
       lastError = '$e';
+    } finally {
+      loading = false;
+      loadingTrack = null;
     }
     notifyListeners();
+    return ok;
   }
 
   Future<void> _startCurrent({bool resume = true}) async {
@@ -200,7 +220,7 @@ class PlayerController extends ChangeNotifier {
     if (t.source == TrackSource.text) {
       await handler?.pause();
       final book = store.books.where((b) => b.id == t.bookId).firstOrNull;
-      if (book == null) return;
+      if (book == null) throw StateError('text book not found');
       ttsBook = book;
       ttsChapter = t.chapterIndex ?? 0;
       _ttsChunks = _chunkDialogue(book.chapterTexts[ttsChapter]);
@@ -216,8 +236,7 @@ class PlayerController extends ChangeNotifier {
         // then surface the error instead of crashing on handler!.
         await init();
         if (handler == null) {
-          notifyListeners();
-          return;
+          throw StateError(initError ?? 'audio not ready');
         }
       }
       await _tts.stop();

@@ -115,7 +115,7 @@ class _PlayerPageState extends State<PlayerPage> {
         animation: player,
         builder: (context, _) {
           final t = player.current;
-          if (t == null) return const Center(child: Text('—'));
+          if (t == null) return _emptyOrLoading(context);
           if (_showSubs && t.source != TrackSource.text) {
             WidgetsBinding.instance
                 .addPostFrameCallback((_) => _ensureSubs(t));
@@ -130,21 +130,28 @@ class _PlayerPageState extends State<PlayerPage> {
                   (t.durationSec == null
                       ? null
                       : Duration(seconds: t.durationSec!));
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
+          return LayoutBuilder(builder: (context, constraints) {
+            final artSize = _showSubs
+                ? 120.0
+                : (constraints.maxHeight * 0.34).clamp(140.0, 280.0);
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
               children: [
                 if (!_showSubs) const Spacer(),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: t.artwork == null
-                      ? _artPlaceholder(context, _showSubs ? 120 : 240)
+                      ? _artPlaceholder(context, artSize)
                       : Image.network(t.artwork!,
-                          width: _showSubs ? 120 : 240,
-                          height: _showSubs ? 120 : 240,
+                          width: artSize,
+                          height: artSize,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) =>
-                              _artPlaceholder(context, _showSubs ? 120 : 240)),
+                              _artPlaceholder(context, artSize)),
                 ),
                 const SizedBox(height: 16),
                 Text(t.title,
@@ -155,6 +162,14 @@ class _PlayerPageState extends State<PlayerPage> {
                 const SizedBox(height: 4),
                 Text(t.subtitle,
                     style: Theme.of(context).textTheme.bodySmall),
+                if (player.loading) ...[
+                  const SizedBox(height: 12),
+                  const SizedBox(
+                      width: 180, child: LinearProgressIndicator()),
+                  const SizedBox(height: 6),
+                  Text(L.t('loading_track'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ],
                 const SizedBox(height: 16),
                 if (!isTts && dur != null) ...[
                   Slider(
@@ -238,10 +253,53 @@ class _PlayerPageState extends State<PlayerPage> {
                   Expanded(child: _subsBody(t, pos)),
                 ] else
                   const Spacer(),
-              ],
-            ),
-          );
+                  ],
+                  ),
+                ),
+              ),
+            );
+          });
         },
+      ),
+    );
+  }
+
+  /// No current track: either a load is in flight (show which track
+  /// + spinner) or playback failed / nothing was ever started (show
+  /// the error honestly + a way back). Never a bare blank page.
+  Widget _emptyOrLoading(BuildContext context) {
+    final pending = player.loadingTrack;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (player.loading) ...[
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(pending?.title ?? L.t('loading_track'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(L.t('loading_track'),
+                  style: Theme.of(context).textTheme.bodySmall),
+            ] else ...[
+              const Icon(Icons.headphones_outlined, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                  player.lastError == null
+                      ? L.t('no_track')
+                      : '${L.t('play_failed')}: ${player.lastError}',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => Navigator.maybePop(context),
+                child: Text(L.t('back')),
+              ),
+            ],
+          ]),
+        ),
       ),
     );
   }
