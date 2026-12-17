@@ -472,7 +472,7 @@ class _HomeTabState extends State<_HomeTab> {
         Text(L.t('greet_sub'),
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
-        // Compact parse/search row (prototype pill).
+        // Compact listen/search row (prototype pill).
         Row(
           children: [
             Expanded(
