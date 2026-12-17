@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — mobile batch (2026-12-17)
+
+- Player bottom actions wrap (no clipped icons on phones); sleep
+  timer custom minutes (1-720).
+- Playback failure rolls the queue back and shows the error: mini
+  bar / play-pause icon always match what is actually playing.
+- Settings AI fields: labels above inputs (no floating-label overlap).
+- Dark theme softened (bg #1E1F22, was near-black #101012).
+- YouTube: chosen audio URL is probed; unreachable on this egress
+  falls through clients and errors honestly instead of silent no-play.
+- Discovery strengthened: keyword search via Apple Podcasts public
+  catalog (iTunes Search API, subscribe public RSS), platform picks
+  and a find/configure-sources guide. Links/RSS still parse as before.
+
 ## 0.4.2 — Android CI transient retry (2026-12-16)
 
 - Build APK step retries once on transient network signatures

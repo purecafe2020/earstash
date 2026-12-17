@@ -97,6 +97,10 @@ class PlayerController extends ChangeNotifier {
   /// Non-null when audio init failed/timed out. The UI shows this
   /// honestly with a retry button; the app itself must still open.
   String? initError;
+  /// Last playback failure, shown in UI. On failure the queue is
+  /// rolled back so the mini bar never shows a track that is not
+  /// actually playing (screenshot mismatch bug).
+  String? lastError;
   bool get audioReady => handler != null;
 
   PlayerController(this.store, {this._audioInit});
@@ -150,8 +154,15 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> retryInit() => init();
 
+  void clearLastError() {
+    lastError = null;
+    notifyListeners();
+  }
+
   Future<void> playTracks(List<Track> tracks, int start,
       {bool resume = true}) async {
+    final prevQueue = queue, prevIndex = index;
+    final prevTotal = queueTotal, prevOffset = queueOffset;
     queueTotal = tracks.length;
     if (tracks.length > queueCap) {
       // Window around the tapped episode: a little history, mostly
@@ -169,7 +180,17 @@ class PlayerController extends ChangeNotifier {
       queue = tracks;
       index = start;
     }
-    await _startCurrent(resume: resume);
+    try {
+      await _startCurrent(resume: resume);
+      lastError = null;
+    } catch (e) {
+      queue = prevQueue;
+      index = prevIndex;
+      queueTotal = prevTotal;
+      queueOffset = prevOffset;
+      lastError = '$e';
+    }
+    notifyListeners();
   }
 
   Future<void> _startCurrent({bool resume = true}) async {
@@ -326,18 +347,33 @@ class PlayerController extends ChangeNotifier {
       await init();
       if (handler != null) await handler!.play();
     } else if (_p.playing) {
+      notifyListeners();
       await handler!.pause();
       _saveProgress();
     } else {
-      await handler!.play();
+      notifyListeners();
+      try {
+        await handler!.play();
+        lastError = null;
+      } catch (e) {
+        lastError = '$e';
+      }
     }
     notifyListeners();
   }
 
   Future<void> next() async {
     if (index + 1 < queue.length) {
+      final prev = index;
       index++;
-      await _startCurrent(resume: false);
+      try {
+        await _startCurrent(resume: false);
+        lastError = null;
+      } catch (e) {
+        index = prev;
+        lastError = '$e';
+        notifyListeners();
+      }
     } else {
       ttsPlaying = false;
       await _tts.stop();
@@ -347,8 +383,16 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> previous() async {
     if (index > 0) {
+      final prev = index;
       index--;
-      await _startCurrent(resume: false);
+      try {
+        await _startCurrent(resume: false);
+        lastError = null;
+      } catch (e) {
+        index = prev;
+        lastError = '$e';
+        notifyListeners();
+      }
     }
   }
 
@@ -411,4 +455,11 @@ class PlayerController extends ChangeNotifier {
     _progressTimer?.cancel();
     super.dispose();
   }
+}
+
+/// Pure sleep-timer custom input parsing (unit-tested): 1..720 min.
+int? parseSleepMinutes(String input) {
+  final m = int.tryParse(input.trim());
+  if (m == null || m < 1 || m > 720) return null;
+  return m;
 }

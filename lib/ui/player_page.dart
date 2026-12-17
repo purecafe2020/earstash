@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/ai.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/player.dart' show parseSleepMinutes;
 import '../core/subtitles.dart';
 import '../main.dart';
 
@@ -193,23 +194,27 @@ class _PlayerPageState extends State<PlayerPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 2,
                   children: [
                     TextButton.icon(
-                      icon: const Icon(Icons.speed),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                      icon: const Icon(Icons.speed, size: 18),
                       label: Text('${store.speed}x'),
                       onPressed: () => _speedSheet(context),
                     ),
                     TextButton.icon(
-                      icon: const Icon(Icons.bedtime_outlined),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                      icon: const Icon(Icons.bedtime_outlined, size: 18),
                       label: Text(player.sleepMinutes == null
                           ? L.t('sleep')
                           : '${player.sleepMinutes} ${L.t('minutes')}'),
                       onPressed: () => _sleepSheet(context),
                     ),
                     TextButton.icon(
-                      icon: const Icon(Icons.queue_music),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                      icon: const Icon(Icons.queue_music, size: 18),
                       label: Text(player.queueCapped
                           ? '${L.t('queue')} ${player.queue.length}/${player.queueTotal}'
                           : '${L.t('queue')} ${player.queue.length}'),
@@ -217,6 +222,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                     if (!isTts)
                       TextButton.icon(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
                         icon: Icon(_showSubs
                             ? Icons.subtitles
                             : Icons.subtitles_outlined),
@@ -465,10 +471,45 @@ class _PlayerPageState extends State<PlayerPage> {
                   Navigator.pop(c);
                 },
               ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: Text(L.t('sleep_custom')),
+              onTap: () {
+                Navigator.pop(c);
+                _sleepCustom(context);
+              },
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _sleepCustom(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L.t('sleep_custom')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(hintText: L.t('sleep_custom_hint')),
+          onSubmitted: (v) => Navigator.pop(c, parseSleepMinutes(v)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: Text(L.t('cancel'))),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.pop(c, parseSleepMinutes(ctrl.text)),
+              child: Text(L.t('confirm'))),
+        ],
+      ),
+    );
+    if (minutes != null) player.setSleep(minutes);
   }
 
   void _queueSheet(BuildContext context) {

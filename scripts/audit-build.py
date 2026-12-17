@@ -235,6 +235,16 @@ check("parse: xiaoyuzhou/apple/ximalaya-public, spotify/douyin honest",
       and "spotify.com" in resolver
       and "public_page_failed" in read("lib/core/i18n.dart"))
 
+search_dart = read("lib/core/podcast_search.dart")
+check("discovery: itunes public search + phrase routing",
+      "itunes.apple.com" in search_dart
+      and "looksLikeSearchPhrase" in search_dart
+      and "SearchPage" in read("lib/ui/home.dart"))
+check("player: failure rolls back queue, error surfaced",
+      "lastError" in read("lib/core/player.dart")
+      and "prevQueue" in read("lib/core/player.dart"))
+check("theme: dark softened, not near-black",
+      "0xFF1E1F22" in read("lib/core/theme.dart"))
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",

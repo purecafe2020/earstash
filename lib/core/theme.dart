@@ -13,7 +13,7 @@ class AppTheme {
     'Source Han Sans SC',
   ];
   static const lightBg = Color(0xFFF7F7F5);
-  static const darkBg = Color(0xFF101012);
+  static const darkBg = Color(0xFF1E1F22); // softened: near-black read as scary
 
   static ThemeData light() => _base(
         brightness: Brightness.light,
@@ -30,11 +30,11 @@ class AppTheme {
   static ThemeData dark() => _base(
         brightness: Brightness.dark,
         bg: darkBg,
-        panel: const Color(0xFF17181A),
-        panel2: const Color(0xFF1F2023),
+        panel: const Color(0xFF28292E),
+        panel2: const Color(0xFF33343A),
         text: const Color(0xFFF0F0F1),
-        muted: const Color(0xFF9B9CA0),
-        border: const Color(0xFF2A2B2E),
+        muted: const Color(0xFFA8A9AE),
+        border: const Color(0xFF3E3F46),
         accent: const Color(0xFFF0F0F1),
         onAccent: const Color(0xFF17181A),
       );

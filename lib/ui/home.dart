@@ -10,6 +10,7 @@ import '../core/link_resolver.dart';
 import '../core/models.dart';
 import '../core/export.dart';
 import '../core/home_layout.dart';
+import '../core/podcast_search.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
@@ -19,6 +20,7 @@ import 'pages.dart';
 import 'playlist_page.dart';
 import 'share_actions.dart';
 import 'player_page.dart';
+import 'search_page.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -76,6 +78,17 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                 ],
               ),
+            if (player.lastError != null)
+              MaterialBanner(
+                content:
+                    Text('${L.t('play_failed')}: ${player.lastError}'),
+                actions: [
+                  TextButton(
+                    onPressed: player.clearLastError,
+                    child: Text(L.t('confirm')),
+                  ),
+                ],
+              ),
             Expanded(
               child: switch (_tab) {
                 0 => const _HomeTab(),
@@ -109,7 +122,17 @@ class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
   @override
   Widget build(BuildContext context) {
-    final t = player.current!;
+    return AnimatedBuilder(
+      animation: player,
+      builder: (context, _) {
+        final t = player.current;
+        if (t == null) return const SizedBox.shrink();
+        return _bar(context, t);
+      },
+    );
+  }
+
+  Widget _bar(BuildContext context, Track t) {
     return Material(
       color: Theme.of(context).cardColor,
       child: ListTile(
@@ -159,6 +182,12 @@ class _HomeTabState extends State<_HomeTab> {
   Future<void> _go() async {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
+    if (looksLikeSearchPhrase(input)) {
+      Navigator.push(context,
+          MaterialPageRoute(
+              builder: (_) => SearchPage(initialQuery: input)));
+      return;
+    }
     setState(() => _busy = true);
     try {
       if (LinkResolver.classify(input) == LinkKind.feed) {
@@ -997,6 +1026,12 @@ class _AiSettingsState extends State<_AiSettings> {
     super.dispose();
   }
 
+  Widget _fieldLabel(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child:
+            Text(text, style: Theme.of(context).textTheme.labelSmall),
+      );
+
   Future<void> _save() async {
     store.ai
       ..endpoint = _endpoint.text.trim()
@@ -1024,16 +1059,17 @@ class _AiSettingsState extends State<_AiSettings> {
               ? store.ai.base
               : L.t('ai_not_configured')),
         ),
+        _fieldLabel(L.t('ai_endpoint')),
         TextField(
           controller: _endpoint,
-          decoration: InputDecoration(labelText: L.t('ai_endpoint')),
           keyboardType: TextInputType.url,
         ),
+        const SizedBox(height: 12),
+        _fieldLabel(L.t('ai_key')),
         TextField(
           controller: _key,
           obscureText: !_showKey,
           decoration: InputDecoration(
-            labelText: L.t('ai_key'),
             suffixIcon: IconButton(
               icon: Icon(
                   _showKey ? Icons.visibility_off : Icons.visibility),
@@ -1041,20 +1077,24 @@ class _AiSettingsState extends State<_AiSettings> {
             ),
           ),
         ),
-        Row(children: [
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
-            child: TextField(
-              controller: _whisper,
-              decoration:
-                  InputDecoration(labelText: L.t('ai_whisper_model')),
-            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _fieldLabel(L.t('ai_whisper_model')),
+                  TextField(controller: _whisper),
+                ]),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: TextField(
-              controller: _chat,
-              decoration: InputDecoration(labelText: L.t('ai_chat_model')),
-            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _fieldLabel(L.t('ai_chat_model')),
+                  TextField(controller: _chat),
+                ]),
           ),
         ]),
         const SizedBox(height: 8),

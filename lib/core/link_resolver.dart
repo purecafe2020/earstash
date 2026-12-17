@@ -552,6 +552,23 @@ class LinkResolver {
         ? null
         : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?);
     if (formats.isNotEmpty) {
+      // Parse-ok but play-fail: signed googlevideo URL can be
+      // unreachable on this egress. Probe 1KB; fail -> next client.
+      final probeUrl = formats.first['url'] as String;
+      try {
+        final probe = await http.get(Uri.parse(probeUrl), headers: {
+          'User-Agent': client.ua,
+          'Range': 'bytes=0-1023',
+        }).timeout(const Duration(seconds: 10));
+        if (probe.statusCode != 200 && probe.statusCode != 206) {
+          throw Exception(
+              'audio URL HTTP ${probe.statusCode} (network/proxy egress?)');
+        }
+      } on Exception {
+        rethrow;
+      } catch (e) {
+        throw Exception('audio URL unreachable: $e');
+      }
       return Track(
         id: 'yt:$id',
         title: (details['title'] as String?) ?? id,
