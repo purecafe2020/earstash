@@ -38,6 +38,9 @@ jobs:
           $v = "${{ github.ref_name }}".TrimStart('v')
           (Get-Content pubspec.yaml) -replace '^version: .*', "version: $v+${{ github.run_number }}" |
             Set-Content pubspec.yaml
+          (Get-Content lib/core/updater.dart) -replace "appVersion = '[0-9.]+'", "appVersion = '$v'" |
+            Set-Content lib/core/updater.dart
+          if (-not (Select-String -Path lib/core/updater.dart -SimpleMatch "appVersion = '$v'")) { throw "appVersion stamp failed" }
           Write-Host "version stamped: $v+${{ github.run_number }}"
 
       - name: Set up Flutter
@@ -118,6 +121,8 @@ jobs:
         run: |
           v="${GITHUB_REF_NAME#v}"
           sed -i "s/^version: .*/version: $v+${{ github.run_number }}/" pubspec.yaml
+          sed -i "s/appVersion = '[0-9.]*'/appVersion = '$v'/" lib/core/updater.dart
+          grep -q "appVersion = '$v'" lib/core/updater.dart
           echo "version stamped: $v+${{ github.run_number }}"
 
       - name: Set up JDK 21

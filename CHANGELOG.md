@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — mobile batch (2026-12-17)
+## 0.4.3 — mobile batch (2026-12-17)
 
 - Player bottom actions wrap (no clipped icons on phones); sleep
   timer custom minutes (1-720).
