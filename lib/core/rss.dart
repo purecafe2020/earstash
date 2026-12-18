@@ -310,6 +310,40 @@ class Rss {
     return null;
   }
 
+  /// Feeds disagree on episode order: podcasts list newest first,
+  /// audiobook albums list chapter 1 first (both verified in the
+  /// catalog audit). "Next episode" must mean chronologically next
+  /// either way, so the play queue is normalized to oldest-first.
+  /// Majority of dated adjacent pairs decides; undated feeds keep
+  /// their listed order (album chapter order).
+  static bool isNewestFirst(List<Episode> episodes) {
+    var desc = 0, asc = 0;
+    DateTime? prev;
+    for (final e in episodes) {
+      final d = e.published;
+      if (d == null) continue;
+      if (prev != null) {
+        if (d.isBefore(prev)) desc++;
+        if (d.isAfter(prev)) asc++;
+      }
+      prev = d;
+    }
+    return desc > asc;
+  }
+
+  /// Episodes oldest-first plus the remapped index of the tapped
+  /// episode, for building a next/previous-correct play queue.
+  static ({List<Episode> episodes, int index}) chronologicalQueue(
+    List<Episode> episodes,
+    int index,
+  ) {
+    if (!isNewestFirst(episodes)) return (episodes: episodes, index: index);
+    return (
+      episodes: episodes.reversed.toList(),
+      index: episodes.length - 1 - index,
+    );
+  }
+
   static String? _itunesText(XmlElement item, String local) {
     for (final e in item.childElements) {
       if (e.name.local == local) return e.innerText.trim();

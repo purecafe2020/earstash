@@ -722,19 +722,41 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _switching = false;
+
+  /// Next/previous with re-entry guard (double-tap used to race two
+  /// loads) and failure recovery: a failed switch restores the old
+  /// index AND reloads the old track at its saved position, instead
+  /// of leaving a stopped player showing the old title.
+  Future<void> _switchTo(int target) async {
+    if (_switching || target < 0 || target >= queue.length) return;
+    _switching = true;
+    final prev = index;
+    index = target;
+    loading = true;
+    loadingTrack = queue[target];
+    notifyListeners();
+    try {
+      await _startCurrent(resume: false);
+      lastError = null;
+    } catch (e) {
+      final failedUri = Uri.tryParse(queue[target].uri.trim());
+      index = prev;
+      try {
+        await _startCurrent(resume: true);
+      } catch (_) {}
+      lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
+    } finally {
+      loading = false;
+      loadingTrack = null;
+      _switching = false;
+    }
+    notifyListeners();
+  }
+
   Future<void> next() async {
     if (index + 1 < queue.length) {
-      final prev = index;
-      index++;
-      try {
-        await _startCurrent(resume: false);
-        lastError = null;
-      } catch (e) {
-        final failedUri = Uri.tryParse(queue[index].uri.trim());
-        index = prev;
-        lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
-        notifyListeners();
-      }
+      await _switchTo(index + 1);
     } else {
       ttsPlaying = false;
       await _tts.stop();
@@ -744,17 +766,10 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> previous() async {
     if (index > 0) {
-      final prev = index;
-      index--;
-      try {
-        await _startCurrent(resume: false);
-        lastError = null;
-      } catch (e) {
-        final failedUri = Uri.tryParse(queue[index].uri.trim());
-        index = prev;
-        lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
-        notifyListeners();
-      }
+      await _switchTo(index - 1);
+    } else if (index == 0 && !isTts) {
+      // First episode: previous restarts it (standard player habit).
+      await seek(Duration.zero);
     }
   }
 

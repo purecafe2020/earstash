@@ -26,7 +26,7 @@ class _PodcastPageState extends State<PodcastPage> {
   bool _busy = false;
   bool _playBusy = false;
 
-  List<Track> get _tracks => widget.sub.episodes.map((e) {
+  List<Track> _tracksFor(List<Episode> episodes) => episodes.map((e) {
         final tr = TranscriptRef.pick(e.transcripts, preferLang: L.lang);
         return Track(
           id: 'pod:${e.guid}',
@@ -77,7 +77,10 @@ class _PodcastPageState extends State<PodcastPage> {
     _playBusy = true;
     try {
       final ep = widget.sub.episodes[i];
-      var ok = await player.playTracks(_tracks, i);
+      // Queue oldest-first so 下一集 is chronologically next for
+      // both newest-first podcasts and chapter-first audiobooks.
+      final q = Rss.chronologicalQueue(widget.sub.episodes, i);
+      var ok = await player.playTracks(_tracksFor(q.episodes), q.index);
       if (!ok && mounted) {
         final firstError = player.lastError;
         if (await _refresh(silent: true) && mounted) {
@@ -86,7 +89,9 @@ class _PodcastPageState extends State<PodcastPage> {
           final freshIndex =
               fresh == null ? -1 : widget.sub.episodes.indexOf(fresh);
           if (freshIndex >= 0) {
-            ok = await player.playTracks(_tracks, freshIndex);
+            final fq =
+                Rss.chronologicalQueue(widget.sub.episodes, freshIndex);
+            ok = await player.playTracks(_tracksFor(fq.episodes), fq.index);
           } else {
             player.lastError = firstError;
           }
@@ -224,7 +229,7 @@ class _PodcastPageState extends State<PodcastPage> {
                   icon: const Icon(Icons.playlist_add),
                   tooltip: L.t('add_to_playlist'),
                   onPressed: () =>
-                      addTracksToPlaylist(context, [_tracks[i]]),
+                      addTracksToPlaylist(context, [_tracksFor([e]).single]),
                 ),
                 const Icon(Icons.play_arrow),
               ],
