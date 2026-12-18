@@ -81,9 +81,10 @@ List<PresetFeed> homeRecommendations(String preferredLang) => [
     ];
 
 /// Home is a 精选 (curated subset), never the whole catalog: at most
-/// [homePickLimit] rows. Personalization, in order: categories the
-/// user picked as interests, categories of shows they already
-/// subscribe to (liked), preferred language; catalog order breaks
+/// [homePickLimit] rows. Personalization comes from actual
+/// listening, not a preference questionnaire: categories of shows
+/// the user really plays lead, then categories they subscribe to,
+/// then preferred language; catalog order breaks
 /// ties and no category may flood the rail (>3 in first pass).
 /// Already-subscribed shows are excluded — home recommends new
 /// listening; subscriptions have their own section below.
@@ -91,10 +92,14 @@ const homePickLimit = 12;
 
 List<PresetFeed> featuredPicks(
   String preferredLang, {
-  Set<String> interests = const {},
+  Set<String> listenedFeedUrls = const {},
   Set<String> subscribedFeedUrls = const {},
   int limit = homePickLimit,
 }) {
+  final listenedCats = <String>{
+    for (final p in presetFeeds)
+      if (listenedFeedUrls.contains(p.feedUrl)) p.categoryKey,
+  };
   final likedCats = <String>{
     for (final p in presetFeeds)
       if (subscribedFeedUrls.contains(p.feedUrl)) p.categoryKey,
@@ -104,7 +109,7 @@ List<PresetFeed> featuredPicks(
     final p = presetFeeds[i];
     if (subscribedFeedUrls.contains(p.feedUrl)) continue;
     var score = 0;
-    if (interests.contains(p.categoryKey)) score += 5;
+    if (listenedCats.contains(p.categoryKey)) score += 5;
     if (likedCats.contains(p.categoryKey)) score += 3;
     if (p.lang == preferredLang) score += 2;
     scored.add((score, i, p));
@@ -134,11 +139,14 @@ List<PresetFeed> featuredPicks(
 String pickReason(
   PresetFeed p, {
   required bool zh,
-  Set<String> interests = const {},
+  Set<String> listenedFeedUrls = const {},
   Set<String> subscribedFeedUrls = const {},
 }) {
-  if (interests.contains(p.categoryKey)) {
-    return zh ? '你的偏好' : 'Your interest';
+  final listened = presetFeeds.any((e) =>
+      listenedFeedUrls.contains(e.feedUrl) &&
+      e.categoryKey == p.categoryKey);
+  if (listened) {
+    return zh ? '与最近在听同类' : 'Like your recent listening';
   }
   final liked = presetFeeds.any((e) =>
       subscribedFeedUrls.contains(e.feedUrl) &&
@@ -153,12 +161,13 @@ String pickReason(
 List<PresetFeed> homeFilteredRecommendations(
   String preferredLang,
   String? filter, {
-  Set<String> interests = const {},
+  Set<String> listenedFeedUrls = const {},
   Set<String> subscribedFeedUrls = const {},
 }) {
   if (filter == null) {
     return featuredPicks(preferredLang,
-        interests: interests, subscribedFeedUrls: subscribedFeedUrls);
+        listenedFeedUrls: listenedFeedUrls,
+        subscribedFeedUrls: subscribedFeedUrls);
   }
   final all = homeRecommendations(preferredLang);
   if (filter == 'zh' || filter == 'en') {

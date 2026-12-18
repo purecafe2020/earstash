@@ -10,6 +10,7 @@ import '../core/ai.dart';
 import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
+import '../core/often_listened.dart';
 import '../core/export.dart';
 import '../core/feed_labels.dart';
 import '../core/discovery.dart';
@@ -479,7 +480,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   /// Compact recommendation row: avatar + title/desc + actions.
-  Widget _recommendRow(PresetFeed p) {
+  Widget _recommendRow(PresetFeed p, Set<String> listenedUrls) {
     final busy = _busyFeed == p.feedUrl;
     final subbed = _subscribed(p);
     return InkWell(
@@ -516,7 +517,7 @@ class _HomeTabState extends State<_HomeTab> {
                       ),
                       pickReason(p,
                           zh: L.isZh,
-                          interests: store.interests.toSet(),
+                          listenedFeedUrls: listenedUrls,
                           subscribedFeedUrls: {
                             for (final e in store.subscriptions) e.feedUrl
                           }),
@@ -569,71 +570,38 @@ class _HomeTabState extends State<_HomeTab> {
     ),
   );
 
-  List<PresetFeed> _filtered(String lang) => homeFilteredRecommendations(
+  List<PresetFeed> _filtered(String lang, Set<String> listenedUrls) =>
+      homeFilteredRecommendations(
         lang,
         _filter,
-        interests: store.interests.toSet(),
+        listenedFeedUrls: listenedUrls,
         subscribedFeedUrls: {
           for (final e in store.subscriptions) e.feedUrl
         },
       );
 
-  Future<void> _editInterests() async {
-    final picked = store.interests.toSet();
-    final done = await showModalBottomSheet<bool>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, setSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(L.t('interests_title'),
-                    style: Theme.of(c).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text(L.t('interests_sub'),
-                    style: Theme.of(c).textTheme.bodySmall),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final e in catalogCategories.entries)
-                      FilterChip(
-                        label: Text(L.isZh ? e.value.$1 : e.value.$2),
-                        selected: picked.contains(e.key),
-                        onSelected: (v) => setSheet(() =>
-                            v ? picked.add(e.key) : picked.remove(e.key)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(c, false),
-                      child: Text(L.t('interests_skip')),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(c, true),
-                      child: Text(L.t('interests_done')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (done == null) return;
-    store.interests = done ? picked.toList() : store.interests;
-    store.interestsChosen = true;
-    await store.save();
-    if (mounted) setState(() {});
+  /// 最近在听 tap: subscription opens its show page; a loose
+  /// collection/channel resumes its most recent track.
+  Future<void> _openOften(OftenEntry e) async {
+    final sub = e.subscription;
+    if (sub != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)),
+      );
+      return;
+    }
+    final t = e.track;
+    if (t == null) return;
+    final ok = await player.playTracks([t], 0);
+    if (ok && mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PlayerPage()),
+      );
+    } else if (mounted) {
+      snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
+    }
   }
 
   String _greeting() {
@@ -650,7 +618,16 @@ class _HomeTabState extends State<_HomeTab> {
   @override
   Widget build(BuildContext context) {
     final lang = L.isZh ? 'zh' : 'en';
-    final featured = _filtered(lang);
+    final often = oftenListened(
+      recent: store.recent,
+      progress: store.progress,
+      subscriptions: store.subscriptions,
+    );
+    final listenedUrls = {
+      for (final e in often)
+        if (e.played && e.subscription != null) e.subscription!.feedUrl,
+    };
+    final featured = _filtered(lang, listenedUrls);
     final width = MediaQuery.sizeOf(context).width;
     final cols = homeRowColumns(width);
     return ListView(
@@ -849,26 +826,27 @@ class _HomeTabState extends State<_HomeTab> {
             ),
           ),
         ],
-        if (!store.interestsChosen) ...[
-          const SizedBox(height: 18),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.favorite_outline),
-              title: Text(L.t('interests_title')),
-              subtitle: Text(L.t('interests_sub')),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _editInterests,
+        if (often.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          _section(context, L.t('often_title')),
+          for (final e in often) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: _art(e.artwork),
+              title: Text(e.title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(oftenSubtitle(e, zh: L.isZh),
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: const Icon(Icons.play_circle_outline),
+              onTap: () => _openOften(e),
             ),
-          ),
+            const Divider(height: 1),
+          ],
         ],
         const SizedBox(height: 22),
         Row(
           children: [
             Expanded(child: _section(context, L.t('recommendations'))),
-            TextButton(
-              onPressed: _editInterests,
-              child: Text(L.t('interests_edit')),
-            ),
             TextButton(
               onPressed: () => Navigator.push(
                 context,
@@ -908,7 +886,7 @@ class _HomeTabState extends State<_HomeTab> {
             mainAxisExtent: homeRowHeight,
           ),
           itemCount: featured.length,
-          itemBuilder: (_, i) => _recommendRow(featured[i]),
+          itemBuilder: (_, i) => _recommendRow(featured[i], listenedUrls),
         ),
         const SizedBox(height: 24),
         Row(

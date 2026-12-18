@@ -142,16 +142,16 @@ void main() {
       );
     });
 
-    test('interests + liked categories lead; subscribed excluded', () {
+    test('listened + liked categories lead; subscribed excluded', () {
       final novel = presetFeeds.firstWhere((p) => p.categoryKey == 'novel');
       final picks = featuredPicks(
         'zh',
-        interests: {'novel'},
+        listenedFeedUrls: {novel.feedUrl},
         subscribedFeedUrls: {novel.feedUrl},
       );
       expect(picks.any((p) => p.feedUrl == novel.feedUrl), isFalse);
       expect(picks.first.categoryKey, 'novel');
-      expect(pickReason(picks.first, zh: true, interests: {'novel'}), '你的偏好');
+      expect(pickReason(picks.first, zh: true, listenedFeedUrls: {novel.feedUrl}), '与最近在听同类');
     });
 
     test('catalog has novel + audiobook categories', () {

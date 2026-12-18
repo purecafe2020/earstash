@@ -13,6 +13,7 @@ import 'header_proxy.dart';
 import 'link_resolver.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'often_listened.dart';
 import 'presets.dart';
 import 'rss.dart';
 import 'store.dart';
@@ -1076,7 +1077,11 @@ class PlayerController extends ChangeNotifier {
       {int round = 0}) async {
     final picks = featuredPicks(
       store.language,
-      interests: store.interests.toSet(),
+      listenedFeedUrls: listenedFeedUrls(
+        recent: store.recent,
+        progress: store.progress,
+        subscriptions: store.subscriptions,
+      ),
       subscribedFeedUrls: {for (final s in store.subscriptions) s.feedUrl},
       limit: 24,
     );

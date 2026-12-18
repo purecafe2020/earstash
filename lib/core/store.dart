@@ -26,7 +26,10 @@ class Store extends ChangeNotifier {
   AiConfig ai = AiConfig();
   bool bilingualSubtitles = true;
   int lastUpdateCheckMs = 0;
-  List<String> interests = []; // preferred categoryKeys (onboarding)
+  // Legacy declared preferences: kept only so old store/sync data
+  // round-trips. Home now derives taste from actual listening
+  // (最近在听); nothing reads these for UI or picks any more.
+  List<String> interests = [];
   bool interestsChosen = false;
   bool autoContinueFeatured = true; // queue end -> 精选 continue
   // Recent search keywords per home tab: bili|yt|want, newest first.
