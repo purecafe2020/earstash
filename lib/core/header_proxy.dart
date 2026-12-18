@@ -19,7 +19,7 @@ class HeaderProxy {
   final _routes = <String, ({Uri uri, Map<String, String> headers})>{};
   int _seq = 0;
 
-  static const chunkBytes = 1024 * 1024;
+  static const chunkBytes = 512 * 1024;
 
   bool get running => _server != null;
 
@@ -116,6 +116,11 @@ class HeaderProxy {
         : int.tryParse(cr.split('/').last.trim());
     final contentType = res.headers.value('content-type');
 
+    // CRITICAL: Dart HttpResponse buffers output by default; a
+    // long audio stream then reaches the player in huge delayed
+    // bursts (or not until close) — setAudioSource times out
+    // even though upstream is flowing. Stream unbuffered.
+    req.response.bufferOutput = false;
     if (res.statusCode == 200 || total == null) {
       // Upstream ignored Range: pass through untouched.
       req.response.statusCode = 200;
@@ -164,7 +169,8 @@ class HeaderProxy {
     var current = res;
     while (pos <= end) {
       var got = 0;
-      await for (final chunk in current) {
+      await for (final chunk
+          in current.timeout(const Duration(seconds: 25))) {
         got += chunk.length;
         final room = end - pos + 1;
         req.response.add(
@@ -173,6 +179,7 @@ class HeaderProxy {
         pos += chunk.length <= room ? chunk.length : room;
         if (pos > end) break;
       }
+      await req.response.flush().catchError((_) {});
       if (pos > end) break;
       if (got == 0) break; // upstream stalled/ended early
       final nextEnd = (pos + chunkBytes - 1).clamp(pos, end);

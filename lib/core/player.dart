@@ -462,6 +462,20 @@ class PlayerController extends ChangeNotifier {
   /// rolled back so the mini bar never shows a track that is not
   /// actually playing (screenshot mismatch bug).
   String? lastError;
+
+  /// Ring-buffer diagnostics (resolve/play/switch stages), shown in
+  /// the player error banner so failures are never silent and the
+  /// user can copy them to us. No URLs with signatures, no keys.
+  final List<String> diagnostics = [];
+  void diag(String msg) {
+    final now = DateTime.now();
+    final ts = '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}:'
+        '${now.second.toString().padLeft(2, '0')}';
+    diagnostics.add('[$ts] $msg');
+    if (diagnostics.length > 30) diagnostics.removeAt(0);
+  }
+
   bool get audioReady => handler != null;
 
   /// True while a track is being loaded (setAudioSource in flight).
@@ -589,7 +603,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<Track> _resolveLazy(Track t) async {
-    final resolved = await LinkResolver.resolve(t.sourceUrl!);
+    diag('resolve ${t.id} ${t.title}');
+    final resolved = LinkResolver.isBiliPartId(t.id)
+        ? await LinkResolver.resolveBiliPart(t)
+        : await LinkResolver.resolve(t.sourceUrl!);
     // Keep queue identity/title/numbering; take fresh uri+headers.
     final merged = Track(
       id: t.id,
@@ -601,6 +618,7 @@ class PlayerController extends ChangeNotifier {
       durationSec: t.durationSec ?? resolved.durationSec,
       headers: resolved.headers.isEmpty ? t.headers : resolved.headers,
       sourceUrl: t.sourceUrl,
+      fallbackUris: resolved.fallbackUris,
     );
     final gi = globalIndex;
     if (gi >= 0 && gi < _sourceTracks.length) _sourceTracks[gi] = merged;
@@ -658,21 +676,39 @@ class PlayerController extends ChangeNotifier {
           probe: _audioProbe,
         );
         playUri = resolved.uri;
-        // Windows backend drops headers: route signed CDNs
-        // through the loopback proxy first, direct as fallback.
-        if (Platform.isWindows &&
-            HeaderProxy.needsProxy(resolved.uri, resolved.headers)) {
+        // Windows backend drops headers: route signed CDNs through
+        // the loopback proxy ONLY — a direct candidate there is a
+        // guaranteed 403/hang that burned another 20s per switch.
+        final proxied = Platform.isWindows &&
+            HeaderProxy.needsProxy(resolved.uri, resolved.headers);
+        if (proxied) {
           candidates.add((
             uri: await headerProxy.wrap(resolved.uri, resolved.headers),
             headers: const <String, String>{},
           ));
+          for (final fb in t.fallbackUris.take(2)) {
+            final fbu = Uri.tryParse(fb);
+            if (fbu != null) {
+              candidates.add((
+                uri: await headerProxy.wrap(fbu, resolved.headers),
+                headers: const <String, String>{},
+              ));
+            }
+          }
+        } else {
+          candidates.add(resolved);
+          for (final fb in t.fallbackUris.take(2)) {
+            final fbu = Uri.tryParse(fb);
+            if (fbu != null) {
+              candidates.add((uri: fbu, headers: resolved.headers));
+            }
+          }
         }
-        candidates.add(resolved);
         final jt = PlaybackProbe.unwrapJt(rawUri);
-        if (jt != null && jt != resolved.uri) {
+        if (!proxied && jt != null && jt != resolved.uri) {
           candidates.add((uri: jt, headers: resolved.headers));
         }
-        if (rawUri != resolved.uri && rawUri != jt) {
+        if (!proxied && rawUri != resolved.uri && rawUri != jt) {
           candidates.add((uri: rawUri, headers: resolved.headers));
         }
         // Cleartext http loads are refused by some backends even
@@ -705,13 +741,15 @@ class PlayerController extends ChangeNotifier {
           var loaded = false;
           for (final c in candidates) {
             try {
+              diag('load ${c.uri.host} ${t.title}');
               await _p
                   .setAudioSource(AudioSource.uri(c.uri, headers: c.headers))
-                  .timeout(PlaybackProbe.loadTimeout);
+                  .timeout(const Duration(seconds: 12));
               playUri = c.uri;
               loaded = true;
               break;
             } catch (e) {
+              diag('load failed ${c.uri.host}: $e');
               lastErr = e;
               unawaited(_p.stop().catchError((_) {}));
             }
@@ -871,12 +909,12 @@ class PlayerController extends ChangeNotifier {
   /// Jump to a global (full-list) index, sliding the queue window
   /// when the target is outside the current page. Failure restores
   /// the previous window/index and reloads the old track.
-  Future<void> playQueueAt(int globalTarget) =>
+  Future<bool> playQueueAt(int globalTarget) =>
       _switchToGlobal(globalTarget);
 
-  Future<void> _switchToGlobal(int target) async {
+  Future<bool> _switchToGlobal(int target) async {
     final all = queueTracks;
-    if (_switching || target < 0 || target >= all.length) return;
+    if (_switching || target < 0 || target >= all.length) return false;
     if (_sourceTracks.isEmpty) _sourceTracks = List.of(queue);
     // Manual switch: 播完本集 was bound to the previous episode.
     sleepAfterEpisode = false;
@@ -888,17 +926,27 @@ class PlayerController extends ChangeNotifier {
     loading = true;
     loadingTrack = current;
     notifyListeners();
+    var ok = false;
     try {
       await _startCurrent(resume: false);
       lastError = null;
+      ok = true;
     } catch (e) {
+      diag('switch to ${target + 1} failed: $e');
       final failedUri = Uri.tryParse(all[target].uri.trim());
       queue = prevQueue;
       index = prevIndex;
       queueOffset = prevOffset;
-      try {
-        await _startCurrent(resume: true);
-      } catch (_) {}
+      // Reload the old episode only if it wasn't finished —
+      // resuming a completed episode seeks to its end, fires
+      // completed again, and loops auto-next forever.
+      final prev = current;
+      final prevProgress = prev == null ? null : store.progress[prev.id];
+      if (prevProgress == null || !prevProgress.finished) {
+        try {
+          await _startCurrent(resume: true);
+        } catch (_) {}
+      }
       lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
     } finally {
       loading = false;
@@ -906,11 +954,22 @@ class PlayerController extends ChangeNotifier {
       _switching = false;
     }
     notifyListeners();
+    return ok;
   }
 
-  Future<void> next() async {
+  Future<void> next({bool auto = false}) async {
     if (hasNext) {
-      await _switchToGlobal(globalIndex + 1);
+      var target = globalIndex + 1;
+      var ok = await _switchToGlobal(target);
+      // Auto-next must not die on one broken episode (expired
+      // signed link / risk control): skip forward up to 3.
+      var skips = 0;
+      while (auto && !ok && skips < 3 && target + 1 < queueTracks.length) {
+        target++;
+        skips++;
+        diag('auto-next skip to ${target + 1}');
+        ok = await _switchToGlobal(target);
+      }
     } else if (await _continueWithFeatured()) {
       return;
     } else {
@@ -1091,7 +1150,8 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    next();
+    diag('completed ${t?.title} -> auto-next');
+    next(auto: true);
   }
 
   void _saveProgress() {

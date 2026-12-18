@@ -52,6 +52,7 @@ class Track {
   final String? transcriptUrl;
   final String? transcriptType;
   final DateTime? published; // for RSS export; null when unknown
+  final List<String> fallbackUris; // mirror CDN URLs (Bilibili backupUrl)
   final String? sourceUrl; // original page (Bilibili part / YouTube):
   // lazy tracks have empty uri and resolve on play, so a 100-part
   // collection queues fully without 100 signed URLs expiring.
@@ -71,6 +72,7 @@ class Track {
     this.transcriptType,
     this.published,
     this.sourceUrl,
+    this.fallbackUris = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -88,6 +90,7 @@ class Track {
         'transcriptType': transcriptType,
         'published': published?.toIso8601String(),
         'sourceUrl': sourceUrl,
+        'fallbackUris': fallbackUris,
       };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
@@ -111,6 +114,9 @@ class Track {
             ? null
             : DateTime.tryParse(j['published'] as String),
         sourceUrl: j['sourceUrl'] as String?,
+        fallbackUris: ((j['fallbackUris'] as List?) ?? const [])
+            .map((e) => '$e')
+            .toList(),
       );
 }
 

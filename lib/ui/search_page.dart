@@ -10,7 +10,6 @@ import '../core/podcast_search.dart';
 import '../core/video_search.dart';
 import '../main.dart';
 import 'player_page.dart';
-import '../core/presets.dart';
 import 'pages.dart';
 import 'share_actions.dart';
 
@@ -394,7 +393,6 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final local = filterCatalog(query: _ctrl.text.trim());
     final results = _type == null
         ? _results
         : _results
@@ -435,20 +433,6 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(L.t('browse'),
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final q in (L.isZh ? browseQueriesZh : browseQueriesEn))
-              ActionChip(
-                label: Text(q),
-                onPressed: () {
-                  _ctrl.text = q;
-                  _search();
-                },
-              ),
-          ]),
           const SizedBox(height: 16),
           Text(L.t('discover_bili'),
               style: Theme.of(context).textTheme.titleMedium),
@@ -484,31 +468,6 @@ class _SearchPageState extends State<SearchPage> {
           if (_source != DiscoverSource.all) ..._videoSections(context),
           if (_source == DiscoverSource.all) ...[
           const SizedBox(height: 16),
-          Text(
-            L.t('platforms'),
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final name in const [
-                '小宇宙',
-                'YouTube',
-                'Spotify',
-                'Apple Podcast',
-                '喜马拉雅',
-                '番茄',
-                'RSS / OPML',
-              ])
-                ActionChip(label: Text(name), onPressed: _guide),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(L.t('search_sources_note'),
-              style: Theme.of(context).textTheme.labelSmall),
-          const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
             for (final (key, label) in [
               (null, L.t('type_all')),
@@ -630,31 +589,6 @@ class _SearchPageState extends State<SearchPage> {
                         }
                       }
                     : null,
-              ),
-          ],
-          if (local.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text(
-              L.t('recommendations'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            for (final p in local.take(8))
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  p.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${p.desc(L.isZh)}\n'
-                  '${feedLabelLine(zh: L.isZh, feedUrl: p.feedUrl, title: p.title, categoryKey: p.categoryKey, categoryLabel: p.category(L.isZh), lang: p.lang)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                isThreeLine: true,
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _busyFeed == null ? () => _open(p.feedUrl) : null,
               ),
           ],
           ..._videoSections(context),

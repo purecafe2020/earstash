@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/ai.dart';
 import '../core/i18n.dart';
@@ -159,6 +160,30 @@ class _PlayerPageState extends State<PlayerPage> {
                 const SizedBox(height: 4),
                 Text(t.subtitle,
                     style: Theme.of(context).textTheme.bodySmall),
+                if (player.lastError != null && !player.loading) ...[
+                  const SizedBox(height: 12),
+                  MaterialBanner(
+                    content: Text(
+                        '${L.t('play_failed')}: ${player.lastError}'),
+                    actions: [
+                      TextButton(
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(
+                              text: player.diagnostics.join('\n')));
+                          _snack(L.t('copy_diag'));
+                        },
+                        child: Text(L.t('copy_diag')),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          player.clearLastError();
+                          player.next();
+                        },
+                        child: Text(L.t('retry_next')),
+                      ),
+                    ],
+                  ),
+                ],
                 if (player.loading) ...[
                   const SizedBox(height: 12),
                   const SizedBox(

@@ -434,8 +434,10 @@ class LinkResolver {
           'Bilibili: no audio stream returned (login/member/region content is not bypassed)');
     }
     final best = audios.first;
-    // backupUrl mirrors: keep as sourceUrl fallback handled by
-    // re-resolve; primary first.
+    final backups = ((best['backupUrl'] ?? best['backup_url']) as List? ?? const [])
+        .map((e) => '$e')
+        .where((e) => e.startsWith('http'))
+        .toList();
     return Track(
       id: lazy.id,
       title: lazy.title,
@@ -446,8 +448,34 @@ class LinkResolver {
       durationSec: lazy.durationSec,
       headers: lazy.headers,
       sourceUrl: lazy.sourceUrl,
+      fallbackUris: backups,
     );
   }
+
+  /// Resolve ONE lazy collection part directly by bvid+cid from its
+  /// track id (`bili:<bvid>:<cid>`), skipping the view/season call.
+  /// Next-episode used to re-run view+season expansion every time:
+  /// extra requests invited -412 risk control and any failure was
+  /// swallowed by queue rollback, so 下一集 silently stayed put.
+  static Future<Track> resolveBiliPart(Track lazy) async {
+    final m = RegExp(r'^bili:(BV[0-9A-Za-z]{10}):(\d+)$').firstMatch(lazy.id);
+    if (m == null) return resolve(lazy.sourceUrl ?? lazy.id);
+    await _ensureBuvid();
+    return _biliTrack(
+      (
+        bvid: m.group(1)!,
+        cid: m.group(2)!,
+        title: lazy.title,
+        durationSec: lazy.durationSec,
+        pic: lazy.artwork,
+        page: 1,
+      ),
+      lazy,
+    );
+  }
+
+  static bool isBiliPartId(String id) =>
+      RegExp(r'^bili:BV[0-9A-Za-z]{10}:\d+$').hasMatch(id);
 
   static Future<Track> _bilibili(String input) async {
     final all = await _bilibiliAll(input);
@@ -635,14 +663,44 @@ class LinkResolver {
     };
   }
 
-  static Future<Map<String, dynamic>> _biliJson(Uri uri) async {
+  static Future<Map<String, dynamic>> _biliJson(Uri uri,
+      {bool retried = false}) async {
     final res = await http
         .get(uri, headers: _biliHeaders)
         .timeout(const Duration(seconds: 15));
     if (res.statusCode != 200) {
       throw Exception('Bilibili HTTP ${res.statusCode} (${uri.path})');
     }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    Object? decoded;
+    try {
+      decoded = jsonDecode(res.body);
+    } catch (_) {
+      decoded = null;
+    }
+    if (decoded is! Map<String, dynamic>) {
+      // Risk control serves an HTML captcha page with HTTP 200.
+      // Refresh the guest buvid once and retry; then fail honestly
+      // instead of leaking a raw FormatException.
+      if (!retried) {
+        _buvid3 = null;
+        _buvid4 = null;
+        _mixinKey = null;
+        await _ensureBuvid();
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        return _biliJson(uri, retried: true);
+      }
+      throw Exception(
+          'Bilibili risk control (captcha page) at ${uri.path}; retry later or another network');
+    }
+    if (decoded['code'] == -412 && !retried) {
+      _buvid3 = null;
+      _buvid4 = null;
+      _mixinKey = null;
+      await _ensureBuvid();
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      return _biliJson(uri, retried: true);
+    }
+    return decoded;
   }
 
   static Future<String?> _followRedirects(String url) async {
@@ -669,71 +727,146 @@ class LinkResolver {
   }
 
   // ---- YouTube: multi-client Innertube, audio-only adaptive format ----
-  // Single ANDROID client (old code) now often returns LOGIN_REQUIRED /
-  // ciphered-only formats. Order matches ScreenBridge: VISIONOS first
-  // (no cipher/PO token), then ANDROID, IOS, WEB_EMBEDDED.
+  // Guest visitorData is essential: without it VISIONOS/IOS are
+  // LOGIN_REQUIRED bot-checked on many egresses (ScreenBridge
+  // 2026-12-15 device finding), ANDROID now returns ciphered-only
+  // formats (VM 2026-12-18: OK but 0 direct audio). Order:
+  // VISIONOS -> ANDROID_VR -> IOS -> TVHTML5 -> MWEB -> ANDROID ->
+  // WEB_EMBEDDED. Total budget capped; per-client failures are
+  // collected into the error so the user can send diagnostics.
   static const _ytClients = <_YtClient>[
-    // ANDROID first: 2026-12-18 live check VISIONOS/IOS returned
-    // LOGIN_REQUIRED (bot-check) while ANDROID returned direct
-    // audio URLs; others stay as fallbacks for other egresses.
     _YtClient(
-      'ANDROID',
-      '3',
-      '20.10.38',
-      'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+      'VISIONOS', '101', '1.02',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      {'deviceMake': 'Apple', 'deviceModel': 'RealityDevice17,1', 'osName': 'visionOS', 'osVersion': '26.5.23O471'},
+    ),
+    _YtClient(
+      'ANDROID_VR', '28', '1.65.10',
+      'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      {'deviceMake': 'Oculus', 'deviceModel': 'Quest 3', 'androidSdkVersion': 32, 'osName': 'Android', 'osVersion': '12L'},
+    ),
+    _YtClient(
+      'IOS', '5', '21.26.4',
+      'com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
+      {'deviceMake': 'Apple', 'deviceModel': 'iPhone16,2', 'osName': 'iPhone', 'osVersion': '18.2.22C152'},
+    ),
+    _YtClient(
+      'TVHTML5', '7', '7.20250219.14.00',
+      'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36',
+      {'deviceMake': 'Samsung', 'osName': 'Tizen', 'osVersion': '6.5'},
+    ),
+    _YtClient(
+      'MWEB', '2', '2.20250219.01.00',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+      {'deviceMake': 'Apple', 'osName': 'iPhone', 'osVersion': '18.2'},
+    ),
+    _YtClient(
+      'ANDROID', '3', '21.26.364',
+      'com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip',
       {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30},
     ),
     _YtClient(
-      'VISIONOS',
-      '101',
-      '1.02',
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-      {
-        'deviceMake': 'Apple',
-        'deviceModel': 'RealityDevice17,1',
-        'osName': 'visionOS',
-        'osVersion': '26.5.23O471',
-      },
-    ),
-    _YtClient(
-      'IOS',
-      '5',
-      '20.10.4',
-      'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
-      {
-        'deviceMake': 'Apple',
-        'deviceModel': 'iPhone16,2',
-        'osName': 'iPhone',
-        'osVersion': '18.2.22C152',
-      },
-    ),
-    _YtClient(
-      'WEB_EMBEDDED_PLAYER',
-      '56',
-      '1.20250219.01.00',
+      'WEB_EMBEDDED_PLAYER', '56', '1.20250219.01.00',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Safari/537.36',
-      {},
-      embed: true,
+      {}, embed: true,
     ),
   ];
+
+  static String? _visitorData;
+  static DateTime? _visitorAt;
+
+  /// Pure visitorData extraction (unit-tested).
+  static String? extractVisitorData(String html) {
+    final m = RegExp(r'"visitorData"\s*:\s*"([^"]+)"').firstMatch(html);
+    final raw = m?.group(1);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode('"$raw"');
+      if (decoded is String && decoded.isNotEmpty) return decoded;
+    } catch (_) {}
+    return raw;
+  }
+
+  static Future<String?> _ensureVisitorData({bool force = false}) async {
+    final at = _visitorAt;
+    if (!force && at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 30)) {
+      return _visitorData;
+    }
+    try {
+      final res = await http.get(Uri.parse('https://www.youtube.com/'),
+          headers: {'User-Agent': _ytClients.first.ua})
+          .timeout(const Duration(seconds: 10));
+      _visitorData = extractVisitorData(
+          utf8.decode(res.bodyBytes, allowMalformed: true));
+    } catch (_) {
+      _visitorData = null;
+    }
+    _visitorAt = DateTime.now();
+    return _visitorData;
+  }
+
+  /// Pure audio format ranking (unit-tested): mp4/m4a first
+  /// (Windows Media Foundation), then LOWEST bitrate >= 40k —
+  /// a 50k itag-139 stream starts/buffers far faster on a weak
+  /// googlevideo egress than 130k, and is plenty for speech.
+  static List<Map<String, dynamic>> rankYtAudioFormats(
+      List<Map<String, dynamic>> formats) {
+    final list = formats
+        .where((f) =>
+            (f['mimeType'] as String? ?? '').startsWith('audio/') &&
+            f['url'] != null)
+        .toList();
+    int score(Map<String, dynamic> f) {
+      final mp4 = (f['mimeType'] as String).contains('mp4') ? 0 : 1000000;
+      final br = (f['bitrate'] as num?)?.toInt() ?? 999999;
+      // Prefer 40-80k; penalize both starved and fat streams.
+      final dist = br < 40000 ? (40000 - br) * 2 : br - 40000;
+      return mp4 + dist;
+    }
+    list.sort((a, b) => score(a).compareTo(score(b)));
+    return list;
+  }
 
   static Future<Track> _youtube(String url) async {
     final id = ytVideoId(url);
     if (id == null) throw Exception('YouTube: no video id in link');
+    await _ensureVisitorData();
     final failures = <String>[];
-    for (final client in _ytClients) {
+    final started = DateTime.now();
+    var visitorRefreshed = false;
+    for (var i = 0; i < _ytClients.length; i++) {
+      if (DateTime.now().difference(started) >
+          const Duration(seconds: 40)) {
+        failures.add('deadline');
+        break;
+      }
+      final client = _ytClients[i];
       try {
         return await _youtubeViaClient(id, client);
       } catch (e) {
         failures.add('${client.name}: $e');
+        // Bot-check: refresh guest visitorData once, retry same client.
+        if (!visitorRefreshed &&
+            '$e'.contains('LOGIN_REQUIRED')) {
+          visitorRefreshed = true;
+          await _ensureVisitorData(force: true);
+          i--;
+        }
+        // 3 bot-checks in a row = egress flagged; more clients only
+        // hammer the same IP. Stop and report honestly.
+        if (failures.where((f) => f.contains('LOGIN_REQUIRED')).length >= 4) {
+          break;
+        }
       }
     }
     throw Exception(
-      'YouTube resolve failed on all clients — ${failures.join(' | ')}',
+      'YouTube resolve failed — ${failures.join(' | ')}',
     );
   }
 
   static Future<Track> _youtubeViaClient(String id, _YtClient client) async {
+    final vd = _visitorData;
     final res = await http
         .post(
           Uri.parse(
@@ -745,6 +878,9 @@ class LinkResolver {
             'X-Youtube-Client-Name': client.id,
             'X-Youtube-Client-Version': client.version,
             'Origin': 'https://www.youtube.com',
+            'Referer': 'https://www.youtube.com/watch?v=$id',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'X-Goog-Visitor-Id': ?vd,
           },
           body: jsonEncode({
             'context': {
@@ -756,17 +892,21 @@ class LinkResolver {
                 'gl': 'US',
                 'timeZone': 'UTC',
                 'utcOffsetMinutes': 0,
+                'visitorData': ?vd,
                 ...client.fields,
               },
               if (client.embed)
                 'thirdParty': {'embedUrl': 'https://www.youtube.com/'},
             },
             'videoId': id,
+            'playbackContext': {
+              'contentPlaybackContext': {'html5Preference': 'HTML5_PREF_WANTS'},
+            },
             'contentCheckOk': true,
             'racyCheckOk': true,
           }),
         )
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 12));
     if (res.statusCode != 200) {
       throw Exception('HTTP ${res.statusCode}');
     }
@@ -779,23 +919,10 @@ class LinkResolver {
     }
     final details = j['videoDetails'] as Map<String, dynamic>? ?? {};
     final streaming = j['streamingData'] as Map<String, dynamic>? ?? {};
-    final formats =
+    final formats = rankYtAudioFormats(
         ((streaming['adaptiveFormats'] as List?) ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
-            .where(
-              (f) =>
-                  (f['mimeType'] as String? ?? '').startsWith('audio/') &&
-                  f['url'] != null,
-            )
-            .toList()
-          ..sort((a, b) {
-            final am = (a['mimeType'] as String).contains('mp4') ? 1 : 0;
-            final bm = (b['mimeType'] as String).contains('mp4') ? 1 : 0;
-            if (am != bm) return bm - am;
-            return ((b['bitrate'] as num?) ?? 0).compareTo(
-              (a['bitrate'] as num?) ?? 0,
-            );
-          });
+            .toList());
     final thumbs =
         ((details['thumbnail'] as Map<String, dynamic>?)?['thumbnails']
             as List?) ??
@@ -804,9 +931,6 @@ class LinkResolver {
         ? null
         : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?);
     if (formats.isNotEmpty) {
-      // Probe formats in preference order (mp4 first: Windows
-      // Media Foundation plays m4a, webm/opus often fails);
-      // one bad format must not sink the whole client.
       Map<String, dynamic>? chosen;
       Object? lastErr;
       for (final f in formats.take(4)) {
@@ -816,7 +940,7 @@ class LinkResolver {
                 Uri.parse(f['url'] as String),
                 headers: {'User-Agent': client.ua, 'Range': 'bytes=0-1023'},
               )
-              .timeout(const Duration(seconds: 10));
+              .timeout(const Duration(seconds: 6));
           if (probe.statusCode == 200 || probe.statusCode == 206) {
             chosen = f;
             break;
@@ -829,6 +953,11 @@ class LinkResolver {
       if (chosen == null) {
         throw Exception('$lastErr (network/proxy egress?)');
       }
+      // Remaining probed formats ride along as fallbacks.
+      final fallbacks = [
+        for (final f in formats)
+          if (f != chosen) f['url'] as String,
+      ].take(3).toList();
       return Track(
         id: 'yt:$id',
         title: (details['title'] as String?) ?? id,
@@ -837,9 +966,9 @@ class LinkResolver {
         artwork: artwork,
         source: TrackSource.link,
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
-        // googlevideo checks the issuing client's UA; mismatch = 403.
         headers: {'User-Agent': client.ua},
         sourceUrl: 'https://www.youtube.com/watch?v=$id',
+        fallbackUris: fallbacks,
       );
     }
     final hls = streaming['hlsManifestUrl'] as String?;
@@ -853,6 +982,7 @@ class LinkResolver {
         source: TrackSource.link,
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
         headers: {'User-Agent': client.ua},
+        sourceUrl: 'https://www.youtube.com/watch?v=$id',
       );
     }
     throw Exception('no direct audio format (ciphered/DRM/live?)');
