@@ -2,7 +2,7 @@
 ///
 /// Earstash is a free aggregation platform: we recommend, the user
 /// picks and builds their own playlist. Every feed URL below was
-/// verified live on 2026-12-16 (HTTP 200 + RSS XML + audio
+/// verified live on 2026-12-16/18 (first enclosure Range-probed 206) (HTTP 200 + RSS XML + audio
 /// enclosures) before inclusion; feeds that failed verification
 /// (dead slugs, egress-blocked hosts, closed-platform album feeds)
 /// were deliberately left out — users can still paste any open RSS
@@ -77,7 +77,7 @@ List<PresetFeed> homeRecommendations(String preferredLang) => [
       ...presetFeeds.where((p) => p.lang != preferredLang),
     ];
 
-/// Home chip filter: null = ALL feeds (34), 'zh'/'en' = language,
+/// Home chip filter: null = ALL feeds (50), 'zh'/'en' = language,
 /// otherwise a categoryKey. All must never show fewer than a
 /// language subset (regression: all was capped at 12 < zh 13).
 List<PresetFeed> homeFilteredRecommendations(
@@ -412,4 +412,20 @@ const presetFeeds = <PresetFeed>[
     descZh: '美式英语口语与文化',
     descEn: 'American English and culture',
   ),
+  PresetFeed(title: '黑猫侦探社', feedUrl: 'https://feeds.heymeowfm.com/heymeow.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e4/fe/2a/e4fe2acf-d199-83ef-6841-08f58c2e9680/mza_15110255706521741706.jpg/600x600bb.jpg', lang: 'zh', categoryKey: 'story', descZh: '真实案件与悬疑故事', descEn: 'True crime and mystery stories'),
+  PresetFeed(title: '梁文道·八分', feedUrl: 'https://api.vistopia.com.cn/rss/program/11.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts113/v4/42/49/57/424957e1-4063-2049-b319-ce161e503474/mza_15175642067007032999.jpg/600x600bb.jpg', lang: 'zh', categoryKey: 'culture', descZh: '梁文道谈文化、阅读与时代', descEn: 'Culture and reading with Leung Man-tao'),
+  PresetFeed(title: '看理想圆桌', feedUrl: 'https://api.vistopia.com.cn/rss/program/13.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/da/78/b5/da78b512-2cc8-b1c4-72d5-bd662eee56eb/mza_11522024847893340272.jpg/600x600bb.jpg', lang: 'zh', categoryKey: 'interview', descZh: '文化人的圆桌对谈', descEn: 'Roundtable talks on culture'),
+  PresetFeed(title: 'This American Life', feedUrl: 'https://www.thisamericanlife.org/podcast/rss.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/b7/73/47/b773474c-0534-4e80-480c-b00aa32f25d4/mza_3756570108403768713.png/600x600bb.jpg', lang: 'en', categoryKey: 'story', descZh: '美国叙事播客标杆', descEn: 'Iconic American storytelling'),
+  PresetFeed(title: 'Serial', feedUrl: 'https://feeds.simplecast.com/PpzWFGhg', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/9a/fb/87/9afb8760-0e05-2b3e-24a2-7e14cce74570/mza_14816055607064169808.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'story', descZh: '连载式真实故事调查', descEn: 'Serialized true stories'),
+  PresetFeed(title: 'Stuff You Should Know', feedUrl: 'https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/a91018a4-ea4f-4130-bf55-ae270180c327/44710ecc-10bb-48d1-93c7-ae270180c33e/podcast.rss', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/aa/82/91/aa82912f-23ee-6f6a-583c-a4e993164d0e/mza_12111158076643383507.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'health', descZh: '万物原理通俗讲', descEn: 'How everything works'),
+  PresetFeed(title: 'The Moth', feedUrl: 'https://rss.amperwave.net/v2/feed/audacynetwork/the-moth', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/95/54/a4/9554a432-5a6b-df79-60d2-2ac42dd09c63/mza_486113793559423893.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'story', descZh: '真人现场讲自己的故事', descEn: 'True stories told live'),
+  PresetFeed(title: 'Criminal', feedUrl: 'https://feeds.megaphone.fm/VMP7924981569', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/bd/98/22/bd9822cc-b8e0-59de-5809-45926a0ee5f3/mza_2331604259390110897.jpeg/600x600bb.jpg', lang: 'en', categoryKey: 'story', descZh: '犯罪与人性的故事', descEn: 'Stories of crime and people'),
+  PresetFeed(title: 'Science Vs', feedUrl: 'https://feeds.megaphone.fm/sciencevs', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/62/15/18/621518e5-8eb3-392b-25a7-e7444aab86b6/mza_815589518502039493.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'health', descZh: '用科学检验流行说法', descEn: 'Science tests popular claims'),
+  PresetFeed(title: 'Twenty Thousand Hertz', feedUrl: 'https://feed.20k.org', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/ad/dd/64/addd64d2-c2b1-4ff2-aa5f-0f5cc723f92b/mza_10710679716941336906.jpeg/600x600bb.jpg', lang: 'en', categoryKey: 'culture', descZh: '声音背后的故事', descEn: 'Stories behind sound'),
+  PresetFeed(title: 'Modern Love', feedUrl: 'https://feeds.simplecast.com/eHEJ08b1', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/08/87/de/0887de16-2eb2-b99b-78b9-ca12fce8cf5d/mza_2798548197053957784.jpeg/600x600bb.jpg', lang: 'en', categoryKey: 'interview', descZh: '纽约时报现代爱情专栏', descEn: 'NYT Modern Love essays'),
+  PresetFeed(title: 'Snap Judgment', feedUrl: 'https://rss.pdrl.fm/9ba5b0/snap.feed.snapjudgment.org', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/5b/64/7e/5b647e12-a083-124d-1c06-915a7cff6aee/mza_10442953078028619937.png/600x600bb.jpg', lang: 'en', categoryKey: 'story', descZh: '电影感叙事播客', descEn: 'Cinematic storytelling'),
+  PresetFeed(title: 'On the Media', feedUrl: 'https://feeds.simplecast.com/o4jAFXaw', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/5e/ba/12/5eba1288-e5e1-62f5-59df-4b36cb5fc5df/mza_3713685845546915811.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'news', descZh: '审视媒体如何塑造新闻', descEn: 'How media shapes the news'),
+  PresetFeed(title: 'Fresh Air', feedUrl: 'https://feeds.npr.org/381444908/podcast.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/68/35/32/683532c0-dd91-676a-eeef-3ace951cd6e9/mza_6896198885971355473.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'interview', descZh: 'NPR 经典人物访谈', descEn: 'Classic NPR interviews'),
+  PresetFeed(title: 'SmartLess', feedUrl: 'https://feeds.simplecast.com/hNaFxXpO', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/b1/93/5f/b1935f9f-35be-9144-e813-626bd8dabfb4/mza_4132654708551836825.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'comedy', descZh: '三位喜剧演员的访谈秀', descEn: 'Comedy interview show'),
+  PresetFeed(title: 'Armchair Expert', feedUrl: 'https://rss.art19.com/armchair-expert', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f0/13/8f/f0138f4b-8bc3-0a64-2c11-ef566840f60f/mza_3062409012210474882.jpeg/600x600bb.jpg', lang: 'en', categoryKey: 'interview', descZh: '名人与专家的深度对谈', descEn: 'Celebrity and expert conversations'),
 ];

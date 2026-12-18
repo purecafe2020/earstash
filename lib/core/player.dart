@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
 import 'dialogue.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'store.dart';
 
@@ -67,6 +69,210 @@ class EarHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setSpeed(double speed) => player.setSpeed(speed);
 }
 
+/// Friendly playback failure: message is user-facing (host + reason),
+/// never a raw SocketException / PlayerException dump.
+class PlaybackException implements Exception {
+  PlaybackException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class AudioProbeResult {
+  const AudioProbeResult({
+    required this.ok,
+    this.statusCode,
+    this.reason, // forbidden|not_found|timeout|network|http
+  });
+  final bool ok;
+  final int? statusCode;
+  final String? reason;
+}
+
+typedef AudioProbeFn =
+    Future<AudioProbeResult> Function(Uri uri, Map<String, String> headers);
+
+/// Pre-flight check for remote audio. Many podcast CDNs reject the
+/// player's default UA or serve expired signed links; probing a 1KB
+/// Range first lets us send proper headers, upgrade http->https, and
+/// explain 403/404/timeout instead of hanging in setAudioSource.
+class PlaybackProbe {
+  static const probeTimeout = Duration(seconds: 8);
+  static const loadTimeout = Duration(seconds: 20);
+  static const userAgent = 'Earstash/0.4 (podcast client)';
+
+  /// Headers for both probe and just_audio: our UA/Accept by default,
+  /// track headers (Referer, signed-link UA, ...) win case-insensitively.
+  static Map<String, String> headersFor(Map<String, String> trackHeaders) {
+    final out = <String, String>{
+      'User-Agent': userAgent,
+      'Accept': 'audio/*, */*;q=0.8',
+    };
+    for (final e in trackHeaders.entries) {
+      out.removeWhere((k, _) => k.toLowerCase() == e.key.toLowerCase());
+      out[e.key] = e.value;
+    }
+    return out;
+  }
+
+  static Uri httpsUpgrade(Uri uri) =>
+      uri.replace(scheme: 'https', port: uri.port == 80 ? 443 : uri.port);
+
+  /// Probe [uri]; on http failure retry the https upgrade once.
+  /// Returns the URI + headers to hand to just_audio, or throws
+  /// [PlaybackException] with a friendly host+reason message.
+  static Future<({Uri uri, Map<String, String> headers})> resolve(
+    Uri uri,
+    Map<String, String> trackHeaders, {
+    AudioProbeFn? probe,
+  }) async {
+    final headers = headersFor(trackHeaders);
+    if (uri.scheme != 'http' && uri.scheme != 'https') {
+      return (uri: uri, headers: headers);
+    }
+    final fn = probe ?? probeUrl;
+    final first = await fn(uri, headers);
+    if (first.ok) return (uri: uri, headers: headers);
+    if (uri.scheme == 'http') {
+      final upgraded = httpsUpgrade(uri);
+      final second = await fn(upgraded, headers);
+      if (second.ok) return (uri: upgraded, headers: headers);
+      // Prefer the https verdict when the server actually answered;
+      // a bare network failure there says less than e.g. http 403.
+      final verdict = second.statusCode != null ? second : first;
+      throw PlaybackException(friendly(verdict, upgraded));
+    }
+    throw PlaybackException(friendly(first, uri));
+  }
+
+  /// GET with Range: bytes=0-1023, reading at most ~1KB (servers that
+  /// ignore Range must not make us download the whole episode).
+  static Future<AudioProbeResult> probeUrl(
+    Uri uri,
+    Map<String, String> headers,
+  ) async {
+    final client = http.Client();
+    final sw = Stopwatch()..start();
+    Duration remaining() {
+      final left = probeTimeout - sw.elapsed;
+      return left > const Duration(milliseconds: 200)
+          ? left
+          : const Duration(milliseconds: 200);
+    }
+
+    try {
+      final req = http.Request('GET', uri)
+        ..headers.addAll({...headers, 'Range': 'bytes=0-1023'});
+      final res = await client.send(req).timeout(remaining());
+      final code = res.statusCode;
+      if (code == 401 || code == 403) {
+        return AudioProbeResult(
+          ok: false,
+          statusCode: code,
+          reason: 'forbidden',
+        );
+      }
+      if (code == 404 || code == 410) {
+        return AudioProbeResult(
+          ok: false,
+          statusCode: code,
+          reason: 'not_found',
+        );
+      }
+      if (code == 405 || code == 416 || code == 501) {
+        // Range/method not supported: inconclusive, let the player try.
+        return AudioProbeResult(ok: true, statusCode: code);
+      }
+      if (code != 200 && code != 206) {
+        return AudioProbeResult(ok: false, statusCode: code, reason: 'http');
+      }
+      final ct = (res.headers['content-type'] ?? '').toLowerCase();
+      if (ct.contains('text/html')) {
+        // Login/region interstitial served with 200: not audio.
+        return AudioProbeResult(
+          ok: false,
+          statusCode: code,
+          reason: 'forbidden',
+        );
+      }
+      var read = 0;
+      await for (final chunk in res.stream.timeout(remaining())) {
+        read += chunk.length;
+        if (read >= 1024) break;
+      }
+      return AudioProbeResult(ok: true, statusCode: code);
+    } on TimeoutException {
+      return const AudioProbeResult(ok: false, reason: 'timeout');
+    } catch (_) {
+      return const AudioProbeResult(ok: false, reason: 'network');
+    } finally {
+      client.close();
+    }
+  }
+
+  static String friendly(AudioProbeResult r, Uri uri) {
+    final host = uri.host.isEmpty ? uri.toString() : uri.host;
+    final key = switch (r.reason) {
+      'forbidden' => 'play_err_forbidden',
+      'not_found' => 'play_err_not_found',
+      'timeout' => 'play_err_timeout',
+      'network' => 'play_err_network',
+      _ => 'play_err_http',
+    };
+    return L.t(key)
+        .replaceAll('{host}', host)
+        .replaceAll('{code}', '${r.statusCode ?? ''}');
+  }
+
+  /// Map any playback error to a friendly message; raw exception
+  /// text (which leaks stack-ish platform strings) never surfaces.
+  static String friendlyError(
+    Object e, {
+    Uri? uri,
+    bool loadTimeout = false,
+  }) {
+    if (e is PlaybackException) return e.message;
+    final host = (uri == null || uri.host.isEmpty) ? '' : uri.host;
+    String fill(String key) => L.t(key).replaceAll('{host}', host);
+    if (e is TimeoutException) {
+      return host.isEmpty
+          ? L.t('play_err_generic')
+          : fill(loadTimeout ? 'play_err_load_timeout' : 'play_err_timeout');
+    }
+    final text = '$e';
+    final code = RegExp(
+      r'\b(401|403|404|410|429|5\d\d)\b',
+    ).firstMatch(text)?.group(1);
+    if (host.isNotEmpty && code != null) {
+      final c = int.parse(code);
+      return friendly(
+        AudioProbeResult(
+          ok: false,
+          statusCode: c,
+          reason: (c == 401 || c == 403)
+              ? 'forbidden'
+              : (c == 404 || c == 410)
+              ? 'not_found'
+              : 'http',
+        ),
+        uri!,
+      );
+    }
+    if (host.isNotEmpty &&
+        RegExp(
+          r'socket|network|connection|host lookup|timed out',
+          caseSensitive: false,
+        ).hasMatch(text)) {
+      return fill(
+        text.toLowerCase().contains('timed out')
+            ? 'play_err_timeout'
+            : 'play_err_network',
+      );
+    }
+    return L.t('play_err_generic');
+  }
+}
+
 class PlayerController extends ChangeNotifier {
   final Store store;
   EarHandler? handler;
@@ -94,6 +300,9 @@ class PlayerController extends ChangeNotifier {
   /// Injectable for tests; defaults to the real audio_service init.
   final Future<EarHandler> Function()? _audioInit;
 
+  /// Injectable for tests; defaults to the real Range probe.
+  final AudioProbeFn? _audioProbe;
+
   /// Non-null when audio init failed/timed out. The UI shows this
   /// honestly with a retry button; the app itself must still open.
   String? initError;
@@ -110,7 +319,7 @@ class PlayerController extends ChangeNotifier {
   bool loading = false;
   Track? loadingTrack;
 
-  PlayerController(this.store, {this._audioInit});
+  PlayerController(this.store, {this._audioInit, this._audioProbe});
 
   AudioPlayer get _p => handler!.player;
   Track? get current =>
@@ -200,11 +409,14 @@ class PlayerController extends ChangeNotifier {
       lastError = null;
       ok = current != null;
     } catch (e) {
+      final failedUri = loadingTrack == null
+          ? null
+          : Uri.tryParse(loadingTrack!.uri.trim());
       queue = prevQueue;
       index = prevIndex;
       queueTotal = prevTotal;
       queueOffset = prevOffset;
-      lastError = '$e';
+      lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
     } finally {
       loading = false;
       loadingTrack = null;
@@ -241,10 +453,21 @@ class PlayerController extends ChangeNotifier {
       }
       await _tts.stop();
       ttsPlaying = false;
-      final isFile = !t.uri.startsWith('http');
-      final source = isFile
-          ? AudioSource.file(t.uri)
-          : AudioSource.uri(Uri.parse(t.uri), headers: t.headers);
+      final rawUri = Uri.tryParse(t.uri.trim());
+      final isRemote = rawUri != null &&
+          (rawUri.scheme == 'http' || rawUri.scheme == 'https');
+      Uri? playUri;
+      final AudioSource source;
+      if (isRemote) {
+        // Probe first (Range 1KB, UA headers, http->https upgrade);
+        // throws friendly PlaybackException on 403/404/timeout.
+        final resolved = await PlaybackProbe.resolve(rawUri, t.headers,
+            probe: _audioProbe);
+        playUri = resolved.uri;
+        source = AudioSource.uri(resolved.uri, headers: resolved.headers);
+      } else {
+        source = AudioSource.file(t.uri.trim());
+      }
       handler!.mediaItem.add(MediaItem(
         id: t.id,
         title: t.title,
@@ -254,15 +477,24 @@ class PlayerController extends ChangeNotifier {
             ? null
             : Duration(seconds: t.durationSec!),
       ));
-      await _p.setAudioSource(source);
-      await _p.setSpeed(store.speed);
-      if (resume) {
-        final p = store.progress[t.id];
-        if (p != null && !p.finished && p.positionSec > 3) {
-          await _p.seek(Duration(seconds: p.positionSec));
+      try {
+        await _p.setAudioSource(source).timeout(PlaybackProbe.loadTimeout);
+        await _p.setSpeed(store.speed);
+        if (resume) {
+          final p = store.progress[t.id];
+          if (p != null && !p.finished && p.positionSec > 3) {
+            await _p.seek(Duration(seconds: p.positionSec));
+          }
         }
+        await handler!.play();
+      } on TimeoutException catch (e) {
+        // Don't leave a half-loading source to start on its own.
+        unawaited(_p.stop().catchError((_) {}));
+        throw PlaybackException(
+            PlaybackProbe.friendlyError(e, uri: playUri, loadTimeout: true));
+      } catch (e) {
+        throw PlaybackException(PlaybackProbe.friendlyError(e, uri: playUri));
       }
-      await handler!.play();
     }
     await store.save();
     notifyListeners();
@@ -375,7 +607,8 @@ class PlayerController extends ChangeNotifier {
         await handler!.play();
         lastError = null;
       } catch (e) {
-        lastError = '$e';
+        lastError = PlaybackProbe.friendlyError(e,
+            uri: current == null ? null : Uri.tryParse(current!.uri.trim()));
       }
     }
     notifyListeners();
@@ -389,8 +622,9 @@ class PlayerController extends ChangeNotifier {
         await _startCurrent(resume: false);
         lastError = null;
       } catch (e) {
+        final failedUri = Uri.tryParse(queue[index].uri.trim());
         index = prev;
-        lastError = '$e';
+        lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
         notifyListeners();
       }
     } else {
@@ -408,8 +642,9 @@ class PlayerController extends ChangeNotifier {
         await _startCurrent(resume: false);
         lastError = null;
       } catch (e) {
+        final failedUri = Uri.tryParse(queue[index].uri.trim());
         index = prev;
-        lastError = '$e';
+        lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
         notifyListeners();
       }
     }

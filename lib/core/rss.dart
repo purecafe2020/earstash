@@ -87,11 +87,8 @@ class Rss {
             .trim();
     final episodes = <Episode>[];
     for (final item in channel.findElements('item')) {
-      final enclosure = item.findElements('enclosure').firstOrNull;
-      final url = enclosure?.getAttribute('url');
-      if (url == null || url.isEmpty) continue;
-      final type = enclosure?.getAttribute('type') ?? '';
-      if (type.isNotEmpty && !type.startsWith('audio')) continue;
+      final url = _bestAudioUrl(item, feedUrl);
+      if (url == null) continue;
       final transcripts = <TranscriptRef>[
         for (final e in item.childElements)
           if (e.name.local == 'transcript' &&
@@ -114,6 +111,138 @@ class Rss {
     }
     return Subscription(
         feedUrl: feedUrl, title: title, artwork: artwork, episodes: episodes);
+  }
+
+  static const _audioExts = {
+    '.mp3',
+    '.m4a',
+    '.m4b',
+    '.aac',
+    '.ogg',
+    '.oga',
+    '.opus',
+    '.wav',
+    '.flac',
+    '.wma',
+    '.aiff',
+    '.aif',
+  };
+
+  /// Best playable audio URL among all enclosures and
+  /// media:content entries (incl. inside media:group). Feeds in the
+  /// wild put a video/image enclosure first, label audio as
+  /// application/octet-stream or leave type empty, and use relative
+  /// URLs — taking the first enclosure dropped/mis-picked those.
+  static String? _bestAudioUrl(XmlElement item, String feedUrl) {
+    final base = Uri.tryParse(feedUrl.trim());
+    String? best;
+    var bestScore = -1;
+    for (final e in item.descendants.whereType<XmlElement>()) {
+      final local = e.name.local;
+      final isEnclosure = local == 'enclosure';
+      final isMedia = local == 'content'; // media:content
+      final isLink = local == 'link' &&
+          (e.getAttribute('rel')?.trim().toLowerCase() == 'enclosure');
+      if (!isEnclosure && !isMedia && !isLink) continue;
+      final raw =
+          (e.getAttribute('url') ?? e.getAttribute('href') ?? '').trim();
+      if (raw.isEmpty) continue;
+      final resolved = _resolveUrl(raw, base);
+      if (resolved == null) continue;
+      final score = _audioScore(
+        uri: resolved,
+        type: (e.getAttribute('type') ?? '').trim().toLowerCase(),
+        medium: (e.getAttribute('medium') ?? '').trim().toLowerCase(),
+        bitrate: int.tryParse(e.getAttribute('bitrate') ?? ''),
+        isEnclosure: isEnclosure,
+      );
+      if (score != null && score > bestScore) {
+        bestScore = score;
+        best = resolved.toString();
+      }
+    }
+    return best;
+  }
+
+  static Uri? _resolveUrl(String raw, Uri? base) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return null;
+    final resolved = uri.hasScheme
+        ? uri
+        : (base != null && base.hasScheme ? base.resolve(raw) : uri);
+    if (resolved.scheme != 'http' && resolved.scheme != 'https') {
+      return null;
+    }
+    if (resolved.host.isEmpty) return null;
+    return resolved;
+  }
+
+  /// Null = not playable audio. Higher = preferred.
+  static int? _audioScore({
+    required Uri uri,
+    required String type,
+    required String medium,
+    required int? bitrate,
+    required bool isEnclosure,
+  }) {
+    final mime = type.split(';').first.trim();
+    if (medium == 'video' || medium == 'image' || medium == 'document') {
+      return null;
+    }
+    if (mime.startsWith('video/') ||
+        mime.startsWith('image/') ||
+        mime.startsWith('text/')) {
+      return null;
+    }
+    final path = uri.path.toLowerCase();
+    final hasAudioExt = _audioExts.any(path.endsWith);
+    final int score;
+    if (mime.startsWith('audio/') || mime == 'audio') {
+      score = 100;
+    } else if (medium == 'audio') {
+      score = 95;
+    } else if (mime == 'application/octet-stream' ||
+        mime == 'binary/octet-stream') {
+      score = hasAudioExt ? 90 : 70;
+    } else if (mime.isEmpty) {
+      score = hasAudioExt ? 85 : 60;
+    } else if (hasAudioExt) {
+      // e.g. application/mp3 mislabels.
+      score = 80;
+    } else {
+      return null;
+    }
+    var total = score + (isEnclosure ? 5 : 0);
+    if (uri.scheme == 'https') total += 2;
+    // Prefer a meaningfully higher bitrate, but never let it beat a
+    // clearly better-labelled candidate (cap below the tier gaps).
+    if (bitrate != null && bitrate > 0) {
+      total += (bitrate ~/ 64).clamp(0, 4);
+    }
+    return total;
+  }
+
+  /// Episode in a refreshed feed matching the one that failed to
+  /// play: same guid first, else same (trimmed) title. Null when the
+  /// episode is gone from the feed.
+  static Episode? matchEpisode(
+    List<Episode> episodes, {
+    required String guid,
+    required String title,
+  }) {
+    final g = guid.trim();
+    if (g.isNotEmpty) {
+      for (final e in episodes) {
+        if (e.guid.trim() == g) return e;
+      }
+    }
+    final t = title.trim();
+    if (t.isNotEmpty) {
+      for (final e in episodes) {
+        if (e.title.trim() == t) return e;
+      }
+    }
+    return null;
   }
 
   static String? _itunesText(XmlElement item, String local) {

@@ -21,11 +21,11 @@ Track _track(String id, String title, String uri,
 
 void main() {
   group('curated catalog', () {
-    test('34 verified feeds, zh+en, unique https URLs, known categories',
+    test('50 verified feeds, zh+en, unique https URLs, known categories',
         () {
-      expect(presetFeeds.length, 34);
-      expect(presetFeeds.where((p) => p.lang == 'zh').length, 13);
-      expect(presetFeeds.where((p) => p.lang == 'en').length, 21);
+      expect(presetFeeds.length, 50);
+      expect(presetFeeds.where((p) => p.lang == 'zh').length, 16);
+      expect(presetFeeds.where((p) => p.lang == 'en').length, 34);
       final urls = presetFeeds.map((p) => p.feedUrl).toSet();
       expect(urls.length, presetFeeds.length, reason: 'duplicate feed URL');
       for (final p in presetFeeds) {
@@ -42,10 +42,10 @@ void main() {
     test('home recommendations: preferred language first, all feeds', () {
       final zh = homeRecommendations('zh');
       expect(zh.length, presetFeeds.length);
-      expect(zh.take(13).every((p) => p.lang == 'zh'), isTrue);
-      expect(zh.skip(13).every((p) => p.lang == 'en'), isTrue);
+      expect(zh.take(16).every((p) => p.lang == 'zh'), isTrue);
+      expect(zh.skip(16).every((p) => p.lang == 'en'), isTrue);
       final en = homeRecommendations('en');
-      expect(en.take(21).every((p) => p.lang == 'en'), isTrue);
+      expect(en.take(34).every((p) => p.lang == 'en'), isTrue);
       expect(en.map((p) => p.feedUrl).toSet().length, presetFeeds.length);
     });
 
@@ -67,7 +67,7 @@ void main() {
 
     test('filter by language, category and search text', () {
       expect(filterCatalog(lang: 'zh').every((p) => p.lang == 'zh'), isTrue);
-      expect(filterCatalog(lang: 'zh').length, 13);
+      expect(filterCatalog(lang: 'zh').length, 16);
       final news = filterCatalog(categoryKey: 'news');
       expect(news, isNotEmpty);
       expect(news.every((p) => p.categoryKey == 'news'), isTrue);

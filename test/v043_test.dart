@@ -3,14 +3,14 @@ import 'package:earstash/core/rss.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('filter: all=34, never fewer than zh/en subsets', () {
+  test('filter: all=50, never fewer than zh/en subsets', () {
     final all = homeFilteredRecommendations('zh', null);
     final zh = homeFilteredRecommendations('zh', 'zh');
     final en = homeFilteredRecommendations('zh', 'en');
     expect(all.length, presetFeeds.length);
-    expect(all.length, 34);
-    expect(zh.length, 13);
-    expect(en.length, 21);
+    expect(all.length, 50);
+    expect(zh.length, 16);
+    expect(en.length, 34);
     expect(all.length, greaterThan(zh.length));
     expect(all.length, greaterThan(en.length));
     expect(zh.length + en.length, all.length);

@@ -189,7 +189,7 @@ check("home: one-tap subscribe/play-latest on cards",
       "_playLatest" in home and "_openPreset" in home
       and "play_latest" in read("lib/core/i18n.dart"))
 check("catalog: real artworkUrl logos on presets + cards",
-      read("lib/core/presets.dart").count("artworkUrl: 'https") >= 34
+      read("lib/core/presets.dart").count("artworkUrl: 'https") >= 50
       and "p.artworkUrl" in home)
 check("theme: unified CJK font stack",
       "fontFamilyFallback" in read("lib/core/theme.dart")

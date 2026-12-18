@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('catalog: every preset has real https artwork logo', () {
-    expect(presetFeeds.length, 34);
+    expect(presetFeeds.length, 50);
     for (final p in presetFeeds) {
       expect(p.artworkUrl, isNotNull, reason: p.title);
       expect(p.artworkUrl!.startsWith('https://'), isTrue,

@@ -23,6 +23,7 @@ class PodcastPage extends StatefulWidget {
 
 class _PodcastPageState extends State<PodcastPage> {
   bool _busy = false;
+  bool _playBusy = false;
 
   List<Track> get _tracks => widget.sub.episodes.map((e) {
         final tr = TranscriptRef.pick(e.transcripts, preferLang: L.lang);
@@ -40,7 +41,9 @@ class _PodcastPageState extends State<PodcastPage> {
         );
       }).toList();
 
-  Future<void> _refresh() async {
+  /// Returns true when the feed was refreshed. [silent] suppresses
+  /// the error snack (play-retry path reports the play error instead).
+  Future<bool> _refresh({bool silent = false}) async {
     setState(() => _busy = true);
     try {
       final fresh = await Rss.fetch(widget.sub.feedUrl);
@@ -48,13 +51,52 @@ class _PodcastPageState extends State<PodcastPage> {
       widget.sub.artwork = fresh.artwork;
       widget.sub.episodes = fresh.episodes;
       await store.save();
+      return true;
     } catch (e) {
-      if (mounted) {
+      if (!silent && mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
       }
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Play episode [i]. Signed enclosure URLs expire, so on failure
+  /// refresh the feed ONCE and retry the same episode (matched by
+  /// guid, else title) with its fresh enclosure before giving up.
+  Future<void> _play(int i) async {
+    if (_playBusy || i < 0 || i >= widget.sub.episodes.length) return;
+    _playBusy = true;
+    try {
+      final ep = widget.sub.episodes[i];
+      var ok = await player.playTracks(_tracks, i);
+      if (!ok && mounted) {
+        final firstError = player.lastError;
+        if (await _refresh(silent: true) && mounted) {
+          final fresh = Rss.matchEpisode(widget.sub.episodes,
+              guid: ep.guid, title: ep.title);
+          final freshIndex =
+              fresh == null ? -1 : widget.sub.episodes.indexOf(fresh);
+          if (freshIndex >= 0) {
+            ok = await player.playTracks(_tracks, freshIndex);
+          } else {
+            player.lastError = firstError;
+          }
+        } else {
+          player.lastError = firstError;
+        }
+      }
+      if (!mounted) return;
+      if (ok) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const PlayerPage()));
+      } else {
+        snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
+      }
+    } finally {
+      _playBusy = false;
     }
   }
 
@@ -138,16 +180,7 @@ class _PodcastPageState extends State<PodcastPage> {
                 const Icon(Icons.play_arrow),
               ],
             ),
-            onTap: () async {
-              final ok = await player.playTracks(_tracks, i);
-              if (ok && context.mounted) {
-                Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const PlayerPage()));
-              } else if (context.mounted) {
-                snack(context,
-                    '${L.t('play_failed')}: ${player.lastError ?? ''}');
-              }
-            },
+            onTap: () => _play(i),
           );
         },
       ),
