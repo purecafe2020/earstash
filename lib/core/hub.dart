@@ -82,6 +82,13 @@ const hubPlatforms = <HubPlatformInfo>[
   ),
 ];
 
+/// Public demo for one-tap import: a real, verified public RSS
+/// (故事FM). Tapping the demo button fills + imports this share
+/// text so new users see the whole flow without hunting a link.
+const hubDemoShareText =
+    '故事FM｜用你的声音，讲述你的故事 https://feeds.storyfm.cn/storyfm.xml';
+const hubDemoUrl = 'https://feeds.storyfm.cn/storyfm.xml';
+
 HubPlatform classifyHubUrl(String url) {
   final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
   if (host.contains('xiaoyuzhoufm.com') || host.contains('xyzfm')) {

@@ -10,6 +10,8 @@ String platformOf(String feedUrl) {
   const known = <String, String>{
     'ximalaya.com': '喜马拉雅',
     'qingting.fm': '蜻蜓FM',
+    'qtfm.cn': '蜻蜓FM',
+    'lizhi.fm': '荔枝FM',
     'xmcdn.com': '喜马拉雅',
     'xyzfm.space': '小宇宙',
     'xiaoyuzhoufm.com': '小宇宙',

@@ -47,9 +47,17 @@ class Rss {
     }
     final head = body.trimLeft().toLowerCase();
     final ct = (contentType ?? '').toLowerCase();
-    final looksHtml = head.startsWith('<!doctype html') ||
-        head.startsWith('<html') ||
-        ct.contains('text/html');
+    // Body sniffing wins over Content-Type: QingtingFM serves real
+    // RSS XML as text/html (papi.qingting.fm), which used to be
+    // rejected as "not RSS" so its shows could never open/play.
+    final looksXml = head.startsWith('<?xml') ||
+        head.startsWith('<rss') ||
+        head.startsWith('<feed') ||
+        head.contains('<channel>');
+    final looksHtml = !looksXml &&
+        (head.startsWith('<!doctype html') ||
+            head.startsWith('<html') ||
+            ct.contains('text/html'));
     if (head.isEmpty || looksHtml) {
       throw RssException(L.t('rss_not_feed'));
     }
@@ -133,6 +141,7 @@ class Rss {
           textOf(channel, 'managingEditor')),
       language: clean(textOf(channel, 'language')),
       category: clean(category),
+      fetchedAt: DateTime.now(),
     );
   }
 
@@ -197,7 +206,40 @@ class Rss {
       return null;
     }
     if (resolved.host.isEmpty) return null;
+    // QingtingFM enclosures are http signed URLs; the same signed
+    // URL serves fine over https (Range-verified), and cleartext
+    // http is what some player backends refuse. Upgrade at parse.
+    if (resolved.scheme == 'http' &&
+        (resolved.host == 'qtfm.cn' || resolved.host.endsWith('.qtfm.cn'))) {
+      return resolved.replace(scheme: 'https');
+    }
     return resolved;
+  }
+
+  /// Expiry embedded in a signed enclosure URL, when recognizable:
+  /// QingtingFM auth_key=HEXEPOCH-... (7 days from feed fetch).
+  static DateTime? signedExpiry(String url) {
+    final m = RegExp(r'auth_key=([0-9a-fA-F]{8})-').firstMatch(url);
+    if (m == null) return null;
+    final sec = int.tryParse(m.group(1)!, radix: 16);
+    if (sec == null) return null;
+    return DateTime.fromMillisecondsSinceEpoch(sec * 1000, isUtc: true);
+  }
+
+  /// A stored subscription needs a feed refresh before playing when
+  /// its signed enclosures are expired / about to expire, or it was
+  /// fetched long ago (unknown fetchedAt = legacy data, refresh).
+  static bool needsRefresh(Subscription sub, {DateTime? now}) {
+    if (sub.episodes.isEmpty) return true;
+    final n = now ?? DateTime.now();
+    for (final e in sub.episodes.take(5)) {
+      final exp = signedExpiry(e.audioUrl);
+      if (exp != null && exp.isBefore(n.add(const Duration(hours: 1)))) {
+        return true;
+      }
+    }
+    final f = sub.fetchedAt;
+    return f == null || n.difference(f) > const Duration(hours: 12);
   }
 
   /// Null = not playable audio. Higher = preferred.

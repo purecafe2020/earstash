@@ -541,6 +541,14 @@ class PlayerController extends ChangeNotifier {
         if (rawUri != resolved.uri && rawUri != jt) {
           candidates.add((uri: rawUri, headers: resolved.headers));
         }
+        // Cleartext http loads are refused by some backends even
+        // when the probe passes; https upgrade as last candidate.
+        if (resolved.uri.scheme == 'http') {
+          final up = PlaybackProbe.httpsUpgrade(resolved.uri);
+          if (!candidates.any((c) => c.uri == up)) {
+            candidates.add((uri: up, headers: resolved.headers));
+          }
+        }
       }
       handler!.mediaItem.add(
         MediaItem(

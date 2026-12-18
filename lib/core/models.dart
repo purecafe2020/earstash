@@ -161,6 +161,7 @@ class Subscription {
   String? author;
   String? language;
   String? category;
+  DateTime? fetchedAt; // last feed fetch; signed enclosures expire
   Subscription({
     required this.feedUrl,
     required this.title,
@@ -170,6 +171,7 @@ class Subscription {
     this.author,
     this.language,
     this.category,
+    this.fetchedAt,
   });
 
   /// Latest episode date = "updated" freshness for labels.
@@ -193,6 +195,7 @@ class Subscription {
         'author': author,
         'language': language,
         'category': category,
+        'fetchedAt': fetchedAt?.toIso8601String(),
       };
   factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
         feedUrl: j['feedUrl'] as String,
@@ -205,6 +208,9 @@ class Subscription {
         author: j['author'] as String?,
         language: j['language'] as String?,
         category: j['category'] as String?,
+        fetchedAt: j['fetchedAt'] == null
+            ? null
+            : DateTime.tryParse(j['fetchedAt'] as String),
       );
 }
 

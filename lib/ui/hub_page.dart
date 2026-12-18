@@ -61,6 +61,13 @@ class _HubTabState extends State<HubTab> {
     if (play) await _playItem(item);
   }
 
+  /// Demo: fill the public demo share text and import it, so the
+  /// user sees extract -> classify -> collect -> play end to end.
+  Future<void> _demoImport() async {
+    setState(() => _pasteCtrl.text = hubDemoShareText);
+    await _importText(play: true);
+  }
+
   Future<void> _pasteClipboard() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
     if (d?.text != null && d!.text!.isNotEmpty) {
@@ -249,6 +256,19 @@ class _HubTabState extends State<HubTab> {
                     onPressed: () => _importText(play: true),
                     icon: const Icon(Icons.play_arrow_outlined),
                     label: Text(L.t('hub_import_play')),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  OutlinedButton.icon(
+                    onPressed: _demoImport,
+                    icon: const Icon(Icons.smart_display_outlined),
+                    label: Text(L.t('hub_demo')),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(L.t('hub_demo_note'),
+                        style: Theme.of(context).textTheme.bodySmall),
                   ),
                 ]),
               ],

@@ -138,8 +138,20 @@ Future<Subscription> subscribeFeed(String feedUrl) async {
   final existing = store.subscriptions
       .where((s) => s.feedUrl == feedUrl)
       .firstOrNull;
-  if (existing != null && existing.episodes.isNotEmpty) return existing;
-  final sub = await Rss.fetch(feedUrl);
+  if (existing != null &&
+      existing.episodes.isNotEmpty &&
+      !Rss.needsRefresh(existing)) {
+    return existing;
+  }
+  final Subscription sub;
+  try {
+    sub = await Rss.fetch(feedUrl);
+  } catch (_) {
+    // Stale-but-present beats nothing when the network is down;
+    // play-retry refresh will try again.
+    if (existing != null && existing.episodes.isNotEmpty) return existing;
+    rethrow;
+  }
   store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
   store.subscriptions.insert(0, sub);
   await store.save();

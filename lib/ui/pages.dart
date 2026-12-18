@@ -55,6 +55,7 @@ class _PodcastPageState extends State<PodcastPage> {
       widget.sub.author = fresh.author;
       widget.sub.language = fresh.language;
       widget.sub.category = fresh.category;
+      widget.sub.fetchedAt = fresh.fetchedAt;
       await store.save();
       return true;
     } catch (e) {
