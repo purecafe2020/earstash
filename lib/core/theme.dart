@@ -13,7 +13,10 @@ class AppTheme {
     'Source Han Sans SC',
   ];
   static const lightBg = Color(0xFFF7F7F5);
-  static const darkBg = Color(0xFF1E1F22); // softened: near-black read as scary
+  // Softer slate ladder (2026-12-18 feedback: #1E1F22 still too black /
+  // uncomfortable). Bg luminance ~2x the old one; text/muted contrast
+  // on bg 11.7 / 7.2 (WCAG AA). Shared with ScreenBridge.
+  static const darkBg = Color(0xFF2C2E35);
 
   static ThemeData light() => _base(
         brightness: Brightness.light,
@@ -30,13 +33,13 @@ class AppTheme {
   static ThemeData dark() => _base(
         brightness: Brightness.dark,
         bg: darkBg,
-        panel: const Color(0xFF28292E),
-        panel2: const Color(0xFF33343A),
-        text: const Color(0xFFF0F0F1),
-        muted: const Color(0xFFA8A9AE),
-        border: const Color(0xFF3E3F46),
-        accent: const Color(0xFFF0F0F1),
-        onAccent: const Color(0xFF17181A),
+        panel: const Color(0xFF363943),
+        panel2: const Color(0xFF414551),
+        text: const Color(0xFFECEEF3),
+        muted: const Color(0xFFB9BDC9),
+        border: const Color(0xFF545966),
+        accent: const Color(0xFFECEEF3),
+        onAccent: const Color(0xFF26282F),
       );
 
   static ThemeData _base({
@@ -56,7 +59,9 @@ class AppTheme {
       onPrimary: onAccent,
       secondary: muted,
       onSecondary: bg,
-      error: const Color(0xFFB3261E),
+      error: brightness == Brightness.dark
+          ? const Color(0xFFF0A08F)
+          : const Color(0xFFB3261E),
       onError: Colors.white,
       surface: panel,
       onSurface: text,

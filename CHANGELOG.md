@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Dark theme redesigned softer slate ladder (bg #2C2E35, panel
+  #363943, panel2 #414551): #1E1F22 still read too black. Text/muted
+  contrast on bg 11.7 / 7.2 (WCAG AA), shared with ScreenBridge.
+
 ## 0.4.3 — mobile batch (2026-12-17)
 
 - Player bottom actions wrap (no clipped icons on phones); sleep

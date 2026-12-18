@@ -16,7 +16,7 @@ void main() {
   test('dark theme softened (not near-black)', () {
     expect(
       AppTheme.darkBg.computeLuminance(),
-      greaterThan(0xFF101012.hashCode == 0 ? 0 : 0.01),
+      greaterThan(0.02), // #2C2E35, ~2x old #1E1F22 luminance
     );
     expect(AppTheme.dark().scaffoldBackgroundColor, AppTheme.darkBg);
   });

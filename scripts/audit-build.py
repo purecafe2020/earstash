@@ -244,7 +244,7 @@ check("player: failure rolls back queue, error surfaced",
       "lastError" in read("lib/core/player.dart")
       and "prevQueue" in read("lib/core/player.dart"))
 check("theme: dark softened, not near-black",
-      "0xFF1E1F22" in read("lib/core/theme.dart"))
+      "0xFF2C2E35" in read("lib/core/theme.dart"))
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",
