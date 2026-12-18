@@ -4,6 +4,7 @@ import 'link_resolver.dart';
 /// OPML / public pages play in-app; Spotify & 番茄 are collect +
 /// official jump (no parsing, no paywall/ad bypass, no login).
 enum HubPlatform {
+  bilibili,
   xiaoyuzhou,
   youtube,
   spotify,
@@ -35,6 +36,14 @@ class HubPlatformInfo {
 
 const hubPlatforms = <HubPlatformInfo>[
   HubPlatformInfo(
+    HubPlatform.bilibili,
+    '哔哩哔哩 B站',
+    '中文内容最全：发现页分类搜有声小说，复制公开视频链接回来熄屏听',
+    'Fullest Chinese audio: search categories, paste public links to listen',
+    'https://search.bilibili.com/all?keyword=%E6%9C%89%E5%A3%B0%E5%B0%8F%E8%AF%B4',
+    true,
+  ),
+  HubPlatformInfo(
     HubPlatform.xiaoyuzhou,
     '小宇宙',
     '公开单集/RSS 原生播放，OPML 导入订阅',
@@ -45,7 +54,7 @@ const hubPlatforms = <HubPlatformInfo>[
   HubPlatformInfo(
     HubPlatform.youtube,
     'YouTube',
-    '公开视频链接熄屏听；收藏统一队列',
+    '英文内容最全：发现页分类搜 audiobook，复制公开链接回来熄屏听',
     'Public video links, screen-off listening',
     'https://www.youtube.com/',
     true,
@@ -109,6 +118,9 @@ const hubDemoUrl = 'https://feeds.storyfm.cn/storyfm.xml';
 
 HubPlatform classifyHubUrl(String url) {
   final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  if (host.contains('bilibili.com') || host == 'b23.tv') {
+    return HubPlatform.bilibili;
+  }
   if (host.contains('xiaoyuzhoufm.com') || host.contains('xyzfm')) {
     return HubPlatform.xiaoyuzhou;
   }

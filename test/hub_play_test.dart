@@ -42,6 +42,7 @@ void main() {
 
   test('hub platforms and compliant routes', () {
     expect(hubPlatforms.map((e) => e.name), [
+      '哔哩哔哩 B站',
       '小宇宙',
       'YouTube',
       'Spotify',
