@@ -222,9 +222,11 @@ class _PlayerPageState extends State<PlayerPage> {
                     TextButton.icon(
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
                       icon: const Icon(Icons.bedtime_outlined, size: 18),
-                      label: Text(player.sleepMinutes == null
-                          ? L.t('sleep')
-                          : '${player.sleepMinutes} ${L.t('minutes')}'),
+                      label: Text(player.sleepAfterEpisode
+                          ? L.t('sleep_after_episode')
+                          : player.sleepMinutes == null
+                              ? L.t('sleep')
+                              : '${player.sleepMinutes} ${L.t('minutes')}'),
                       onPressed: () => _sleepSheet(context),
                     ),
                     TextButton.icon(
@@ -515,6 +517,16 @@ class _PlayerPageState extends State<PlayerPage> {
               title: Text(L.t('sleep_off')),
               onTap: () {
                 player.setSleep(null);
+                Navigator.pop(c);
+              },
+            ),
+            ListTile(
+              title: Text(L.t('sleep_after_episode')),
+              trailing: player.sleepAfterEpisode
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () {
+                player.setSleepAfterEpisode(true);
                 Navigator.pop(c);
               },
             ),

@@ -344,6 +344,11 @@ class PlayerController extends ChangeNotifier {
   bool get queueCapped => queueTotal > queue.length;
   Timer? _sleepTimer;
   int? sleepMinutes;
+
+  /// Sleep option 播完本集: stop when the episode that was current
+  /// when the option was set finishes; do not auto-advance.
+  bool sleepAfterEpisode = false;
+  String? _sleepAfterTrackId;
   Timer? _progressTimer;
 
   // TTS state
@@ -685,7 +690,13 @@ class PlayerController extends ChangeNotifier {
     _ttsChunk++;
     _saveProgress();
     if (_ttsChunk >= _ttsChunks.length) {
-      next();
+      if (consumeSleepAfterEpisode(current?.id)) {
+        ttsPlaying = false;
+        _tts.stop();
+        notifyListeners();
+      } else {
+        next();
+      }
     } else {
       _speakChunk();
     }
@@ -730,6 +741,9 @@ class PlayerController extends ChangeNotifier {
   /// of leaving a stopped player showing the old title.
   Future<void> _switchTo(int target) async {
     if (_switching || target < 0 || target >= queue.length) return;
+    // Manual switch: 播完本集 was bound to the previous episode.
+    sleepAfterEpisode = false;
+    _sleepAfterTrackId = null;
     _switching = true;
     final prev = index;
     index = target;
@@ -785,7 +799,33 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 播完本集: mutually exclusive with the minute timer.
+  void setSleepAfterEpisode(bool on) {
+    sleepAfterEpisode = on;
+    _sleepAfterTrackId = on ? current?.id : null;
+    if (on) {
+      sleepMinutes = null;
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
+    }
+    notifyListeners();
+  }
+
+  /// True (once) when [trackId] is the episode 播完本集 was set on;
+  /// consumes the option so later episodes play normally.
+  bool consumeSleepAfterEpisode(String? trackId) {
+    if (!sleepAfterEpisode) return false;
+    if (_sleepAfterTrackId != null && trackId != _sleepAfterTrackId) {
+      return false;
+    }
+    sleepAfterEpisode = false;
+    _sleepAfterTrackId = null;
+    return true;
+  }
+
   void setSleep(int? minutes) {
+    sleepAfterEpisode = false;
+    _sleepAfterTrackId = null;
     sleepMinutes = minutes;
     _sleepTimer?.cancel();
     if (minutes != null) {
@@ -808,6 +848,13 @@ class PlayerController extends ChangeNotifier {
     final t = current;
     if (t != null && t.durationSec != null) {
       store.setProgress(t.id, t.durationSec!, t.durationSec);
+    }
+    if (consumeSleepAfterEpisode(t?.id)) {
+      // 播完本集: stop here, no auto-next.
+      handler?.pause();
+      store.save();
+      notifyListeners();
+      return;
     }
     next();
   }
