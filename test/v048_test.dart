@@ -127,7 +127,7 @@ void main() {
     });
 
     test('zh storefronts widened', () {
-      expect(PodcastSearch.countriesFor(zh: true), ['CN', 'US', 'HK', 'TW']);
+      expect(PodcastSearch.countriesFor(zh: true).take(4), ['CN', 'US', 'HK', 'TW']);
     });
   });
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/hub.dart';
@@ -27,6 +28,46 @@ class HubTab extends StatefulWidget {
 
 class _HubTabState extends State<HubTab> {
   String? _busyId;
+  final _pasteCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _pasteCtrl.dispose();
+    super.dispose();
+  }
+
+  /// One-tap import: whole share text in, link auto-extracted,
+  /// platform auto-classified, added to unified collection.
+  Future<void> _importText({bool play = false}) async {
+    final url = LinkResolver.extractUrl(_pasteCtrl.text);
+    if (url == null) {
+      snack(context, L.t('hub_no_link'));
+      return;
+    }
+    final platform = classifyHubUrl(url);
+    store.collections.removeWhere((e) => e.url == url);
+    final item = CollectionItem(
+      id: 'col:$url',
+      title: platform.name,
+      url: url,
+      platform: platform,
+      addedAt: DateTime.now(),
+    );
+    store.collections.insert(0, item);
+    await store.save();
+    _pasteCtrl.clear();
+    if (!mounted) return;
+    snack(context, '${L.t('hub_added')} · ${platform.name}');
+    if (play) await _playItem(item);
+  }
+
+  Future<void> _pasteClipboard() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    if (d?.text != null && d!.text!.isNotEmpty) {
+      setState(() => _pasteCtrl.text = d.text!);
+    }
+  }
+
 
   Future<void> _openOfficial(String url) async {
     final ok = await launchUrl(
@@ -171,6 +212,49 @@ class _HubTabState extends State<HubTab> {
       children: [
         Text(L.t('hub'), style: Theme.of(context).textTheme.headlineSmall),
         Text(L.t('hub_sub'), style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(L.t('hub_paste_title'),
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(L.t('hub_steps'),
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _pasteCtrl,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    hintText: L.t('hub_paste_hint'),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                    onPressed: _pasteClipboard,
+                    icon: const Icon(Icons.content_paste_outlined),
+                    label: Text(L.t('hub_paste_btn')),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _importText(),
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                    label: Text(L.t('hub_import_btn')),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _importText(play: true),
+                    icon: const Icon(Icons.play_arrow_outlined),
+                    label: Text(L.t('hub_import_play')),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,

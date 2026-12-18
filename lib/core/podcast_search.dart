@@ -46,11 +46,13 @@ class PodcastSearchException implements Exception {
 typedef PodcastSearchFetcher = Future<http.Response> Function(Uri uri);
 
 class PodcastSearch {
-  static const resultLimit = 40;
-  static const _perCountryLimit = 25;
+  static const resultLimit = 120;
+  static const _perCountryLimit = 60;
+  static const pageSize = 20;
 
   static List<String> countriesFor({required bool zh}) =>
-      zh ? const ['CN', 'US', 'HK', 'TW'] : const ['US'];
+      zh ? const ['CN', 'US', 'HK', 'TW', 'SG', 'JP', 'GB', 'AU']
+          : const ['US', 'GB', 'AU', 'CA', 'DE', 'JP'];
 
   static Uri searchUri(
     String term, {
@@ -265,3 +267,8 @@ bool looksLikeSearchPhrase(String input) {
   if (RegExp(r'^[\w-]+(\.[\w-]+)+(/\S*)?$').hasMatch(s)) return false;
   return true;
 }
+
+/// One-tap browse queries: content beyond exact-title search,
+/// esp. novels/audiobooks (not a pure-podcast app).
+const browseQueriesZh = ['有声小说', '有声书', '悬疑小说', '武侠', '历史故事', '相声评书', '儿童故事', '科幻小说', '言情小说', '名著朗读'];
+const browseQueriesEn = ['audiobook', 'classic novel', 'mystery story', 'science fiction', 'history', 'comedy'];

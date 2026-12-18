@@ -24,6 +24,7 @@ class _SearchPageState extends State<SearchPage> {
   String? _error;
   String? _busyFeed;
   String? _type; // null=all, podcast|audiobook|novel
+  int _shown = PodcastSearch.pageSize;
 
   @override
   void initState() {
@@ -43,6 +44,7 @@ class _SearchPageState extends State<SearchPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _shown = PodcastSearch.pageSize;
     });
     try {
       final r = await PodcastSearch.search(q, zh: L.isZh);
@@ -128,6 +130,22 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Text(L.t('browse'),
+              style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final q in (L.isZh ? browseQueriesZh : browseQueriesEn))
+              ActionChip(
+                label: Text(q),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        _ctrl.text = q;
+                        _search();
+                      },
+              ),
+          ]),
           const SizedBox(height: 16),
           Text(
             L.t('platforms'),
@@ -177,7 +195,7 @@ class _SearchPageState extends State<SearchPage> {
               L.t('search_empty'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          for (final r in results)
+          for (final r in results.take(_shown))
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: r.artwork == null
@@ -224,6 +242,15 @@ class _SearchPageState extends State<SearchPage> {
                     )
                   : const Icon(Icons.chevron_right),
               onTap: _busyFeed == null ? () => _open(r.feedUrl) : null,
+            ),
+          if (results.length > _shown)
+            Center(
+              child: OutlinedButton(
+                onPressed: () =>
+                    setState(() => _shown += PodcastSearch.pageSize),
+                child: Text(
+                    '${L.t('load_more')} (${results.length - _shown})'),
+              ),
             ),
           if (local.isNotEmpty) ...[
             const SizedBox(height: 20),

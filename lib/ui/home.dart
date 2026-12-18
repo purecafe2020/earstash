@@ -15,6 +15,7 @@ import '../core/podcast_search.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
+import '../core/sync.dart';
 import '../main.dart';
 import 'catalog_page.dart';
 import 'hub_page.dart';
@@ -1166,6 +1167,8 @@ class _SettingsTab extends StatelessWidget {
           onTap: () => _exportOpml(context),
         ),
         const Divider(),
+        const _SyncSettings(),
+        const Divider(),
         const _AiSettings(),
         const Divider(),
         ListTile(
@@ -1366,5 +1369,88 @@ class _AiSettingsState extends State<_AiSettings> {
         FilledButton.tonal(onPressed: _save, child: Text(L.t('save'))),
       ],
     );
+  }
+}
+
+
+/// No-account phone-PC sync via copyable sync code (merge import).
+class _SyncSettings extends StatelessWidget {
+  const _SyncSettings();
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sync_outlined),
+          title: Text(L.t('sync')),
+          subtitle: Text(L.t('sync_sub')),
+        ),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(L.t('sync_export')),
+            onPressed: () async {
+              await Clipboard.setData(
+                  ClipboardData(text: SyncBundle.encode(store)));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(L.t('sync_copied'))));
+              }
+            },
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.content_paste_outlined),
+            label: Text(L.t('sync_import')),
+            onPressed: () => _import(context),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Future<void> _import(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    if (d?.text != null && d!.text!.contains(SyncBundle.prefix)) {
+      ctrl.text = d.text!;
+    }
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(L.t('sync_import')),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 4,
+          decoration: InputDecoration(hintText: L.t('sync_hint')),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(L.t('cancel'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(L.t('confirm'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final counts =
+          SyncBundle.mergeInto(store, SyncBundle.decode(ctrl.text));
+      await store.save();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                '${L.t('sync_done')}: +${counts['subscriptions']} ${L.t('subscriptions')} · +${counts['progress']} ${L.t('continue')}')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
   }
 }
