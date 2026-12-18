@@ -229,7 +229,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
                       icon: const Icon(Icons.queue_music, size: 18),
                       label: Text(player.queueCapped
-                          ? '${L.t('queue')} ${player.queue.length}/${player.queueTotal}'
+                          ? '${L.t('queue')} ${player.globalIndex + 1}/${player.queueTotal}'
                           : '${L.t('queue')} ${player.queue.length}'),
                       onPressed: () => _queueSheet(context),
                     ),
@@ -610,41 +610,76 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _queueSheet(BuildContext context) {
+    // Full queue, paginated 50 at a time; tapping any episode
+    // (even beyond the loaded window) jumps there and the player
+    // slides its dynamic window to match.
+    final all = player.queueTracks;
+    var shown = 50;
+    while (shown <= player.globalIndex && shown < all.length) {
+      shown += 50;
+    }
     showModalBottomSheet<void>(
       context: context,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (player.queueCapped)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(L
-                    .t('queue_window')
-                    .replaceAll('{n}', '${player.queue.length}')
-                    .replaceAll('{total}', '${player.queueTotal}')),
-              ),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: player.queue.length,
-                itemBuilder: (_, i) => ListTile(
-                  leading: Icon(i == player.index
-                      ? Icons.graphic_eq
-                      : Icons.music_note_outlined),
-                  title: Text(player.queue[i].title,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(player.queue[i].subtitle,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: () {
-                    player.playTracks(player.queue, i, resume: false);
-                    Navigator.pop(c);
-                  },
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSheet) {
+          final count = shown < all.length ? shown : all.length;
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (player.queueCapped)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(L
+                        .t('queue_window')
+                        .replaceAll('{n}', '${player.queue.length}')
+                        .replaceAll('{total}', '${player.queueTotal}')),
+                  ),
+                Flexible(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      if (n.metrics.pixels >
+                              n.metrics.maxScrollExtent - 600 &&
+                          shown < all.length) {
+                        setSheet(() => shown += 50);
+                      }
+                      return false;
+                    },
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: count + (count < all.length ? 1 : 0),
+                      itemBuilder: (_, i) {
+                        if (i == count) {
+                          return Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: OutlinedButton(
+                              onPressed: () => setSheet(() => shown += 50),
+                              child: Text(
+                                  '${L.t('load_more')} · $count/${all.length}'),
+                            ),
+                          );
+                        }
+                        return ListTile(
+                          leading: Icon(i == player.globalIndex
+                              ? Icons.graphic_eq
+                              : Icons.music_note_outlined),
+                          title: Text(all[i].title,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('#${i + 1} · ${all[i].subtitle}',
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () {
+                            player.playQueueAt(i);
+                            Navigator.pop(c);
+                          },
+                        );
+                      },
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

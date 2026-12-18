@@ -26,6 +26,31 @@ class _PodcastPageState extends State<PodcastPage> {
   bool _busy = false;
   bool _playBusy = false;
 
+  /// Episode list pagination: render a page at a time (feeds run to
+  /// thousands of episodes); scrolling near the bottom or tapping
+  /// 加载更多 extends it. Playback queue is independent and dynamic.
+  static const _pageSize = 50;
+  int _shown = _pageSize;
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.position.pixels >
+              _scroll.position.maxScrollExtent - 600 &&
+          _shown < widget.sub.episodes.length) {
+        setState(() => _shown += _pageSize);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   List<Track> _tracksFor(List<Episode> episodes) => episodes.map((e) {
         final tr = TranscriptRef.pick(e.transcripts, preferLang: L.lang);
         return Track(
@@ -165,7 +190,11 @@ class _PodcastPageState extends State<PodcastPage> {
         ],
       ),
       body: ListView.builder(
-        itemCount: sub.episodes.length + 1,
+        controller: _scroll,
+        itemCount: (_shown < sub.episodes.length
+                ? _shown
+                : sub.episodes.length) +
+            2,
         itemBuilder: (_, idx) {
           if (idx == 0) {
             // Human-readable feed card: what/where/type/freshness,
@@ -206,6 +235,21 @@ class _PodcastPageState extends State<PodcastPage> {
                   ],
                   const SizedBox(height: 8),
                 ],
+              ),
+            );
+          }
+          final shownCount =
+              _shown < sub.episodes.length ? _shown : sub.episodes.length;
+          if (idx == shownCount + 1) {
+            if (shownCount >= sub.episodes.length) {
+              return const SizedBox(height: 24);
+            }
+            return Padding(
+              padding: const EdgeInsets.all(16),
+              child: OutlinedButton(
+                onPressed: () => setState(() => _shown += _pageSize),
+                child: Text(
+                    '${L.t('load_more')} · $shownCount/${sub.episodes.length}'),
               ),
             );
           }

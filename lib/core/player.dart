@@ -336,12 +336,41 @@ class PlayerController extends ChangeNotifier {
   EarHandler? handler;
   List<Track> queue = [];
   int index = -1;
-  // Honest queue accounting when the source list is huge (e.g. a
-  // 3066-episode feed): we queue a window, and say so.
+  // Dynamic queue window: the FULL source list is retained, only a
+  // page is materialized in [queue]. Crossing the page edge (next /
+  // previous / auto-next / queue-sheet jump) slides the window, so
+  // episode 101+ of a 3066-episode feed plays like any other.
+  List<Track> _sourceTracks = [];
   int queueTotal = 0;
   int queueOffset = 0;
   static const queueCap = 100;
   bool get queueCapped => queueTotal > queue.length;
+  List<Track> get queueTracks =>
+      _sourceTracks.isNotEmpty ? _sourceTracks : queue;
+  int get globalIndex => queueOffset + index;
+  bool get hasNext => globalIndex + 1 < queueTracks.length;
+  bool get hasPrevious => globalIndex > 0;
+
+  /// Window [offset, offset+cap) around [start]: a little history,
+  /// mostly what's next; clamped at both ends.
+  static ({int offset, int index}) queueWindow(int total, int start,
+      {int cap = queueCap}) {
+    if (total <= cap) return (offset: 0, index: start);
+    var begin = start - 10;
+    if (begin < 0) begin = 0;
+    if (begin + cap > total) begin = total - cap;
+    return (offset: begin, index: start - begin);
+  }
+
+  void _setWindow(int globalStart) {
+    final w = queueWindow(_sourceTracks.length, globalStart);
+    queueOffset = w.offset;
+    queue = _sourceTracks.sublist(
+        w.offset,
+        (w.offset + queueCap).clamp(0, _sourceTracks.length));
+    index = w.index;
+    queueTotal = _sourceTracks.length;
+  }
   Timer? _sleepTimer;
   int? sleepMinutes;
 
@@ -408,6 +437,10 @@ class PlayerController extends ChangeNotifier {
   /// Injectable for tests; defaults to the real Range probe.
   final AudioProbeFn? _audioProbe;
 
+  /// Injectable for tests: replaces the real audio/TTS start so
+  /// queue-window behaviour can be exercised without a device.
+  final Future<void> Function(Track)? _trackStarter;
+
   /// Non-null when audio init failed/timed out. The UI shows this
   /// honestly with a retry button; the app itself must still open.
   String? initError;
@@ -425,7 +458,8 @@ class PlayerController extends ChangeNotifier {
   bool loading = false;
   Track? loadingTrack;
 
-  PlayerController(this.store, {this._audioInit, this._audioProbe});
+  PlayerController(this.store,
+      {this._audioInit, this._audioProbe, this._trackStarter});
 
   AudioPlayer get _p => handler!.player;
   Track? get current =>
@@ -495,23 +529,9 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     final prevQueue = queue, prevIndex = index;
     final prevTotal = queueTotal, prevOffset = queueOffset;
-    queueTotal = tracks.length;
-    if (tracks.length > queueCap) {
-      // Window around the tapped episode: a little history, mostly
-      // what's next. The full list stays in the subscription.
-      var begin = start - 10;
-      if (begin < 0) begin = 0;
-      if (begin + queueCap > tracks.length) {
-        begin = tracks.length - queueCap;
-      }
-      queueOffset = begin;
-      queue = tracks.sublist(begin, begin + queueCap);
-      index = start - begin;
-    } else {
-      queueOffset = 0;
-      queue = tracks;
-      index = start;
-    }
+    final prevSource = _sourceTracks;
+    _sourceTracks = List.of(tracks);
+    _setWindow(start);
     var ok = false;
     try {
       await _startCurrent(resume: resume);
@@ -525,6 +545,7 @@ class PlayerController extends ChangeNotifier {
       index = prevIndex;
       queueTotal = prevTotal;
       queueOffset = prevOffset;
+      _sourceTracks = prevSource;
       lastError = PlaybackProbe.friendlyError(e, uri: failedUri);
     } finally {
       loading = false;
@@ -538,6 +559,12 @@ class PlayerController extends ChangeNotifier {
     final t = current;
     if (t == null) return;
     store.touchRecent(t);
+    if (_trackStarter != null) {
+      await _trackStarter(t);
+      await store.save();
+      notifyListeners();
+      return;
+    }
     if (t.source == TrackSource.text) {
       await handler?.pause();
       final book = store.books.where((b) => b.id == t.bookId).firstOrNull;
@@ -781,24 +808,34 @@ class PlayerController extends ChangeNotifier {
   /// loads) and failure recovery: a failed switch restores the old
   /// index AND reloads the old track at its saved position, instead
   /// of leaving a stopped player showing the old title.
-  Future<void> _switchTo(int target) async {
-    if (_switching || target < 0 || target >= queue.length) return;
+  /// Jump to a global (full-list) index, sliding the queue window
+  /// when the target is outside the current page. Failure restores
+  /// the previous window/index and reloads the old track.
+  Future<void> playQueueAt(int globalTarget) =>
+      _switchToGlobal(globalTarget);
+
+  Future<void> _switchToGlobal(int target) async {
+    final all = queueTracks;
+    if (_switching || target < 0 || target >= all.length) return;
+    if (_sourceTracks.isEmpty) _sourceTracks = List.of(queue);
     // Manual switch: 播完本集 was bound to the previous episode.
     sleepAfterEpisode = false;
     _sleepAfterTrackId = null;
     _syncSleepTick();
     _switching = true;
-    final prev = index;
-    index = target;
+    final prevQueue = queue, prevIndex = index, prevOffset = queueOffset;
+    _setWindow(target);
     loading = true;
-    loadingTrack = queue[target];
+    loadingTrack = current;
     notifyListeners();
     try {
       await _startCurrent(resume: false);
       lastError = null;
     } catch (e) {
-      final failedUri = Uri.tryParse(queue[target].uri.trim());
-      index = prev;
+      final failedUri = Uri.tryParse(all[target].uri.trim());
+      queue = prevQueue;
+      index = prevIndex;
+      queueOffset = prevOffset;
       try {
         await _startCurrent(resume: true);
       } catch (_) {}
@@ -812,19 +849,21 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> next() async {
-    if (index + 1 < queue.length) {
-      await _switchTo(index + 1);
+    if (hasNext) {
+      await _switchToGlobal(globalIndex + 1);
     } else {
       ttsPlaying = false;
-      await _tts.stop();
+      try {
+        await _tts.stop();
+      } catch (_) {}
       notifyListeners();
     }
   }
 
   Future<void> previous() async {
-    if (index > 0) {
-      await _switchTo(index - 1);
-    } else if (index == 0 && !isTts) {
+    if (hasPrevious) {
+      await _switchToGlobal(globalIndex - 1);
+    } else if (globalIndex == 0 && index == 0 && !isTts) {
       // First episode: previous restarts it (standard player habit).
       await seek(Duration.zero);
     }
