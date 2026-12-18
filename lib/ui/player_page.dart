@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/ai.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
-import '../core/player.dart' show parseSleepMinutes;
+import '../core/player.dart' show formatCountdown, parseSleepMinutes;
 import '../core/subtitles.dart';
 import '../main.dart';
 
@@ -222,11 +222,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     TextButton.icon(
                       style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
                       icon: const Icon(Icons.bedtime_outlined, size: 18),
-                      label: Text(player.sleepAfterEpisode
-                          ? L.t('sleep_after_episode')
-                          : player.sleepMinutes == null
-                              ? L.t('sleep')
-                              : '${player.sleepMinutes} ${L.t('minutes')}'),
+                      label: Text(_sleepLabel()),
                       onPressed: () => _sleepSheet(context),
                     ),
                     TextButton.icon(
@@ -507,10 +503,28 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  /// Sleep button label with live countdown: minute timer shows
+  /// remaining time, 播完本集 shows remaining episode time.
+  String _sleepLabel() {
+    String left(Duration d) =>
+        L.t('sleep_remaining').replaceAll('{t}', formatCountdown(d));
+    if (player.sleepAfterEpisode) {
+      final r = player.episodeRemaining;
+      return r == null
+          ? L.t('sleep_after_episode')
+          : '${L.t('sleep_after_episode')} · ${left(r)}';
+    }
+    final r = player.sleepRemaining;
+    if (r != null) return left(r);
+    return L.t('sleep');
+  }
+
   void _sleepSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
-      builder: (c) => SafeArea(
+      builder: (c) => AnimatedBuilder(
+        animation: player,
+        builder: (c, _) => SafeArea(
         child: Wrap(
           children: [
             ListTile(
@@ -522,6 +536,13 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
             ListTile(
               title: Text(L.t('sleep_after_episode')),
+              subtitle: player.sleepAfterEpisode &&
+                      player.episodeRemaining != null
+                  ? Text(L
+                      .t('sleep_remaining')
+                      .replaceAll(
+                          '{t}', formatCountdown(player.episodeRemaining!)))
+                  : null,
               trailing: player.sleepAfterEpisode
                   ? const Icon(Icons.check)
                   : null,
@@ -533,6 +554,11 @@ class _PlayerPageState extends State<PlayerPage> {
             for (final m in [15, 30, 45, 60, 90])
               ListTile(
                 title: Text('$m ${L.t('minutes')}'),
+                subtitle: player.sleepMinutes == m &&
+                        player.sleepRemaining != null
+                    ? Text(L.t('sleep_remaining').replaceAll(
+                        '{t}', formatCountdown(player.sleepRemaining!)))
+                    : null,
                 trailing: player.sleepMinutes == m
                     ? const Icon(Icons.check)
                     : null,
@@ -550,6 +576,7 @@ class _PlayerPageState extends State<PlayerPage> {
               },
             ),
           ],
+        ),
         ),
       ),
     );

@@ -345,6 +345,48 @@ class PlayerController extends ChangeNotifier {
   Timer? _sleepTimer;
   int? sleepMinutes;
 
+  /// Wall-clock deadline of the minute sleep timer, for the live
+  /// countdown display. Null when no minute timer is set.
+  DateTime? _sleepDeadline;
+
+  /// 1s ticker that notifies listeners while any sleep option is
+  /// active, so the countdown keeps moving even when playback is
+  /// paused (position stream silent) or TTS is playing.
+  Timer? _sleepTick;
+
+  /// Remaining time on the minute sleep timer, null if not set.
+  Duration? get sleepRemaining {
+    final d = _sleepDeadline;
+    if (d == null) return null;
+    final r = d.difference(DateTime.now());
+    return r.isNegative ? Duration.zero : r;
+  }
+
+  /// Remaining wall-clock time in the current episode (for the
+  /// 播完本集 countdown), adjusted for playback speed. Null when
+  /// duration is unknown (e.g. TTS).
+  Duration? get episodeRemaining {
+    if (isTts) return null;
+    final dur = handler?.player.duration ??
+        (current?.durationSec == null
+            ? null
+            : Duration(seconds: current!.durationSec!));
+    if (dur == null) return null;
+    final pos = handler?.player.position ?? Duration.zero;
+    return episodeRemainingFor(dur, pos, speed: store.speed);
+  }
+
+  void _syncSleepTick() {
+    final active = _sleepDeadline != null || sleepAfterEpisode;
+    if (active && _sleepTick == null) {
+      _sleepTick = Timer.periodic(
+          const Duration(seconds: 1), (_) => notifyListeners());
+    } else if (!active) {
+      _sleepTick?.cancel();
+      _sleepTick = null;
+    }
+  }
+
   /// Sleep option 播完本集: stop when the episode that was current
   /// when the option was set finishes; do not auto-advance.
   bool sleepAfterEpisode = false;
@@ -744,6 +786,7 @@ class PlayerController extends ChangeNotifier {
     // Manual switch: 播完本集 was bound to the previous episode.
     sleepAfterEpisode = false;
     _sleepAfterTrackId = null;
+    _syncSleepTick();
     _switching = true;
     final prev = index;
     index = target;
@@ -807,7 +850,9 @@ class PlayerController extends ChangeNotifier {
       sleepMinutes = null;
       _sleepTimer?.cancel();
       _sleepTimer = null;
+      _sleepDeadline = null;
     }
+    _syncSleepTick();
     notifyListeners();
   }
 
@@ -820,6 +865,7 @@ class PlayerController extends ChangeNotifier {
     }
     sleepAfterEpisode = false;
     _sleepAfterTrackId = null;
+    _syncSleepTick();
     return true;
   }
 
@@ -828,6 +874,8 @@ class PlayerController extends ChangeNotifier {
     _sleepAfterTrackId = null;
     sleepMinutes = minutes;
     _sleepTimer?.cancel();
+    _sleepDeadline =
+        minutes == null ? null : DateTime.now().add(Duration(minutes: minutes));
     if (minutes != null) {
       _sleepTimer = Timer(Duration(minutes: minutes), () async {
         if (isTts) {
@@ -837,10 +885,13 @@ class PlayerController extends ChangeNotifier {
           await handler?.pause();
         }
         sleepMinutes = null;
+        _sleepDeadline = null;
+        _syncSleepTick();
         _saveProgress();
         notifyListeners();
       });
     }
+    _syncSleepTick();
     notifyListeners();
   }
 
@@ -879,6 +930,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _sleepTimer?.cancel();
+    _sleepTick?.cancel();
     _progressTimer?.cancel();
     super.dispose();
   }
@@ -889,4 +941,24 @@ int? parseSleepMinutes(String input) {
   final m = int.tryParse(input.trim());
   if (m == null || m < 1 || m > 720) return null;
   return m;
+}
+
+/// Pure episode-remaining calculation (unit-tested): wall-clock time
+/// until the episode ends at [speed]x; never negative.
+Duration episodeRemainingFor(Duration duration, Duration position,
+    {double speed = 1.0}) {
+  final left = duration - position;
+  if (left <= Duration.zero) return Duration.zero;
+  final s = speed <= 0 ? 1.0 : speed;
+  return Duration(microseconds: (left.inMicroseconds / s).round());
+}
+
+/// Pure countdown formatting (unit-tested): m:ss, or h:mm:ss past an
+/// hour. Rounds up so a fresh 15-minute timer reads 15:00, not 14:59.
+String formatCountdown(Duration d) {
+  final total = (d.inMilliseconds + 999) ~/ 1000;
+  final h = total ~/ 3600;
+  final m = (total % 3600) ~/ 60;
+  final sec = (total % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
 }
