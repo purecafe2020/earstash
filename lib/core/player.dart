@@ -26,27 +26,29 @@ class EarHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _broadcast(PlaybackEvent event) {
-    playbackState.add(playbackState.value.copyWith(
-      controls: [
-        MediaControl.skipToPrevious,
-        if (player.playing) MediaControl.pause else MediaControl.play,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {MediaAction.seek},
-      androidCompactActionIndices: const [0, 1, 2],
-      processingState: const {
-        ProcessingState.idle: AudioProcessingState.idle,
-        ProcessingState.loading: AudioProcessingState.loading,
-        ProcessingState.buffering: AudioProcessingState.buffering,
-        ProcessingState.ready: AudioProcessingState.ready,
-        ProcessingState.completed: AudioProcessingState.completed,
-      }[player.processingState]!,
-      playing: player.playing,
-      updatePosition: player.position,
-      bufferedPosition: player.bufferedPosition,
-      speed: player.speed,
-      queueIndex: event.currentIndex,
-    ));
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (player.playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {MediaAction.seek},
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: const {
+          ProcessingState.idle: AudioProcessingState.idle,
+          ProcessingState.loading: AudioProcessingState.loading,
+          ProcessingState.buffering: AudioProcessingState.buffering,
+          ProcessingState.ready: AudioProcessingState.ready,
+          ProcessingState.completed: AudioProcessingState.completed,
+        }[player.processingState]!,
+        playing: player.playing,
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+        queueIndex: event.currentIndex,
+      ),
+    );
   }
 
   @override
@@ -83,14 +85,23 @@ class AudioProbeResult {
     required this.ok,
     this.statusCode,
     this.reason, // forbidden|not_found|timeout|network|http
+    this.finalUri,
   });
   final bool ok;
   final int? statusCode;
   final String? reason;
+
+  /// Final URL after redirects. Hand THIS to the player: some
+  /// Windows player backends fail on redirector enclosures
+  /// (e.g. Ximalaya jt.ximalaya.com -> podcast.xmcdn.com m4a)
+  /// even though the probe followed the redirect fine.
+  final Uri? finalUri;
 }
 
-typedef AudioProbeFn =
-    Future<AudioProbeResult> Function(Uri uri, Map<String, String> headers);
+typedef AudioProbeFn = Future<AudioProbeResult> Function(
+  Uri uri,
+  Map<String, String> headers,
+);
 
 /// Pre-flight check for remote audio. Many podcast CDNs reject the
 /// player's default UA or serve expired signed links; probing a 1KB
@@ -115,6 +126,17 @@ class PlaybackProbe {
     return out;
   }
 
+  /// Ximalaya RSS enclosures wrap the real CDN URL in ?jt=.
+  /// Unwrap as a player fallback candidate (public RSS data).
+  static Uri? unwrapJt(Uri uri) {
+    final jt = uri.queryParameters['jt'];
+    if (jt == null || jt.isEmpty) return null;
+    final u = Uri.tryParse(jt);
+    return (u != null && (u.scheme == 'http' || u.scheme == 'https'))
+        ? u
+        : null;
+  }
+
   static Uri httpsUpgrade(Uri uri) =>
       uri.replace(scheme: 'https', port: uri.port == 80 ? 443 : uri.port);
 
@@ -132,11 +154,12 @@ class PlaybackProbe {
     }
     final fn = probe ?? probeUrl;
     final first = await fn(uri, headers);
-    if (first.ok) return (uri: uri, headers: headers);
+    if (first.ok) return (uri: first.finalUri ?? uri, headers: headers);
     if (uri.scheme == 'http') {
       final upgraded = httpsUpgrade(uri);
       final second = await fn(upgraded, headers);
-      if (second.ok) return (uri: upgraded, headers: headers);
+      if (second.ok)
+        return (uri: second.finalUri ?? upgraded, headers: headers);
       // Prefer the https verdict when the server actually answered;
       // a bare network failure there says less than e.g. http 403.
       final verdict = second.statusCode != null ? second : first;
@@ -161,46 +184,83 @@ class PlaybackProbe {
     }
 
     try {
-      final req = http.Request('GET', uri)
-        ..headers.addAll({...headers, 'Range': 'bytes=0-1023'});
-      final res = await client.send(req).timeout(remaining());
-      final code = res.statusCode;
-      if (code == 401 || code == 403) {
-        return AudioProbeResult(
-          ok: false,
-          statusCode: code,
-          reason: 'forbidden',
-        );
+      var current = uri;
+      var hdrs = {...headers, 'Range': 'bytes=0-1023'};
+      for (var hop = 0; hop <= 5; hop++) {
+        final req = http.Request('GET', current)
+          ..followRedirects = false
+          ..headers.addAll(hdrs);
+        final res = await client.send(req).timeout(remaining());
+        final code = res.statusCode;
+        if (code >= 300 && code < 400) {
+          final loc = res.headers['location'];
+          await res.stream
+              .drain<void>()
+              .timeout(remaining())
+              .catchError((_) {});
+          if (loc == null || loc.isEmpty || hop == 5) {
+            return AudioProbeResult(
+              ok: false,
+              statusCode: code,
+              reason: 'http',
+            );
+          }
+          final next = current.resolve(loc);
+          if (next.host != current.host) {
+            // Cross-host: drop credentials/referer, keep UA/Accept/Range.
+            hdrs = {
+              for (final e in hdrs.entries)
+                if (!{
+                  'authorization',
+                  'cookie',
+                  'referer',
+                }.contains(e.key.toLowerCase()))
+                  e.key: e.value,
+            };
+          }
+          current = next;
+          continue;
+        }
+        if (code == 401 || code == 403) {
+          return AudioProbeResult(
+            ok: false,
+            statusCode: code,
+            reason: 'forbidden',
+          );
+        }
+        if (code == 404 || code == 410) {
+          return AudioProbeResult(
+            ok: false,
+            statusCode: code,
+            reason: 'not_found',
+          );
+        }
+        if (code == 405 || code == 416 || code == 501) {
+          return AudioProbeResult(
+            ok: true,
+            statusCode: code,
+            finalUri: current,
+          );
+        }
+        if (code != 200 && code != 206) {
+          return AudioProbeResult(ok: false, statusCode: code, reason: 'http');
+        }
+        final ct = (res.headers['content-type'] ?? '').toLowerCase();
+        if (ct.contains('text/html')) {
+          return AudioProbeResult(
+            ok: false,
+            statusCode: code,
+            reason: 'forbidden',
+          );
+        }
+        var read = 0;
+        await for (final chunk in res.stream.timeout(remaining())) {
+          read += chunk.length;
+          if (read >= 1024) break;
+        }
+        return AudioProbeResult(ok: true, statusCode: code, finalUri: current);
       }
-      if (code == 404 || code == 410) {
-        return AudioProbeResult(
-          ok: false,
-          statusCode: code,
-          reason: 'not_found',
-        );
-      }
-      if (code == 405 || code == 416 || code == 501) {
-        // Range/method not supported: inconclusive, let the player try.
-        return AudioProbeResult(ok: true, statusCode: code);
-      }
-      if (code != 200 && code != 206) {
-        return AudioProbeResult(ok: false, statusCode: code, reason: 'http');
-      }
-      final ct = (res.headers['content-type'] ?? '').toLowerCase();
-      if (ct.contains('text/html')) {
-        // Login/region interstitial served with 200: not audio.
-        return AudioProbeResult(
-          ok: false,
-          statusCode: code,
-          reason: 'forbidden',
-        );
-      }
-      var read = 0;
-      await for (final chunk in res.stream.timeout(remaining())) {
-        read += chunk.length;
-        if (read >= 1024) break;
-      }
-      return AudioProbeResult(ok: true, statusCode: code);
+      return const AudioProbeResult(ok: false, reason: 'http');
     } on TimeoutException {
       return const AudioProbeResult(ok: false, reason: 'timeout');
     } catch (_) {
@@ -219,18 +279,15 @@ class PlaybackProbe {
       'network' => 'play_err_network',
       _ => 'play_err_http',
     };
-    return L.t(key)
+    return L
+        .t(key)
         .replaceAll('{host}', host)
         .replaceAll('{code}', '${r.statusCode ?? ''}');
   }
 
   /// Map any playback error to a friendly message; raw exception
   /// text (which leaks stack-ish platform strings) never surfaces.
-  static String friendlyError(
-    Object e, {
-    Uri? uri,
-    bool loadTimeout = false,
-  }) {
+  static String friendlyError(Object e, {Uri? uri, bool loadTimeout = false}) {
     if (e is PlaybackException) return e.message;
     final host = (uri == null || uri.host.isEmpty) ? '' : uri.host;
     String fill(String key) => L.t(key).replaceAll('{host}', host);
@@ -240,9 +297,9 @@ class PlaybackProbe {
           : fill(loadTimeout ? 'play_err_load_timeout' : 'play_err_timeout');
     }
     final text = '$e';
-    final code = RegExp(
-      r'\b(401|403|404|410|429|5\d\d)\b',
-    ).firstMatch(text)?.group(1);
+    final code = RegExp(r'\b(401|403|404|410|429|5\d\d)\b')
+        .firstMatch(text)
+        ?.group(1);
     if (host.isNotEmpty && code != null) {
       final c = int.parse(code);
       return friendly(
@@ -306,6 +363,7 @@ class PlayerController extends ChangeNotifier {
   /// Non-null when audio init failed/timed out. The UI shows this
   /// honestly with a retry button; the app itself must still open.
   String? initError;
+
   /// Last playback failure, shown in UI. On failure the queue is
   /// rolled back so the mini bar never shows a track that is not
   /// actually playing (screenshot mismatch bug).
@@ -332,18 +390,19 @@ class PlayerController extends ChangeNotifier {
   Future<void> init() async {
     if (handler != null) return;
     try {
-      handler = await (_audioInit?.call() ??
-              AudioService.init(
-                builder: () => EarHandler(),
-                config: const AudioServiceConfig(
-                  androidNotificationChannelId:
-                      'com.lnjianlong.earstash.audio',
-                  androidNotificationChannelName: 'Earstash playback',
-                  androidNotificationOngoing: true,
-                  androidStopForegroundOnPause: true,
-                ),
-              ))
-          .timeout(const Duration(seconds: 10));
+      handler =
+          await (_audioInit?.call() ??
+                  AudioService.init(
+                    builder: () => EarHandler(),
+                    config: const AudioServiceConfig(
+                      androidNotificationChannelId:
+                          'com.lnjianlong.earstash.audio',
+                      androidNotificationChannelName: 'Earstash playback',
+                      androidNotificationOngoing: true,
+                      androidStopForegroundOnPause: true,
+                    ),
+                  ))
+              .timeout(const Duration(seconds: 10));
       initError = null;
     } catch (e) {
       handler = null;
@@ -378,11 +437,13 @@ class PlayerController extends ChangeNotifier {
   /// Returns true only when the track actually started. Callers must
   /// not push the now-playing page on false: the queue is rolled
   /// back, so that page would have nothing to show (blank page bug).
-  Future<bool> playTracks(List<Track> tracks, int start,
-      {bool resume = true}) async {
+  Future<bool> playTracks(
+    List<Track> tracks,
+    int start, {
+    bool resume = true,
+  }) async {
     loading = true;
-    loadingTrack =
-        (start >= 0 && start < tracks.length) ? tracks[start] : null;
+    loadingTrack = (start >= 0 && start < tracks.length) ? tracks[start] : null;
     notifyListeners();
     final prevQueue = queue, prevIndex = index;
     final prevTotal = queueTotal, prevOffset = queueOffset;
@@ -439,7 +500,8 @@ class PlayerController extends ChangeNotifier {
       _ttsChunk = 0;
       if (resume) {
         final p = store.progress[t.id];
-        if (p != null) _ttsChunk = p.positionSec.clamp(0, _ttsChunks.length - 1);
+        if (p != null)
+          _ttsChunk = p.positionSec.clamp(0, _ttsChunks.length - 1);
       }
       await _speakChunk();
     } else {
@@ -454,31 +516,64 @@ class PlayerController extends ChangeNotifier {
       await _tts.stop();
       ttsPlaying = false;
       final rawUri = Uri.tryParse(t.uri.trim());
-      final isRemote = rawUri != null &&
+      final isRemote =
+          rawUri != null &&
           (rawUri.scheme == 'http' || rawUri.scheme == 'https');
       Uri? playUri;
-      final AudioSource source;
+      final candidates = <({Uri uri, Map<String, String> headers})>[];
       if (isRemote) {
-        // Probe first (Range 1KB, UA headers, http->https upgrade);
+        // Probe first (Range 1KB, UA headers, http->https upgrade,
+        // redirects resolved to final CDN URL for the player);
         // throws friendly PlaybackException on 403/404/timeout.
-        final resolved = await PlaybackProbe.resolve(rawUri, t.headers,
-            probe: _audioProbe);
+        final resolved = await PlaybackProbe.resolve(
+          rawUri,
+          t.headers,
+          probe: _audioProbe,
+        );
         playUri = resolved.uri;
-        source = AudioSource.uri(resolved.uri, headers: resolved.headers);
-      } else {
-        source = AudioSource.file(t.uri.trim());
+        candidates.add(resolved);
+        final jt = PlaybackProbe.unwrapJt(rawUri);
+        if (jt != null && jt != resolved.uri) {
+          candidates.add((uri: jt, headers: resolved.headers));
+        }
+        if (rawUri != resolved.uri && rawUri != jt) {
+          candidates.add((uri: rawUri, headers: resolved.headers));
+        }
       }
-      handler!.mediaItem.add(MediaItem(
-        id: t.id,
-        title: t.title,
-        artist: t.subtitle,
-        artUri: t.artwork == null ? null : Uri.tryParse(t.artwork!),
-        duration: t.durationSec == null
-            ? null
-            : Duration(seconds: t.durationSec!),
-      ));
+      handler!.mediaItem.add(
+        MediaItem(
+          id: t.id,
+          title: t.title,
+          artist: t.subtitle,
+          artUri: t.artwork == null ? null : Uri.tryParse(t.artwork!),
+          duration: t.durationSec == null
+              ? null
+              : Duration(seconds: t.durationSec!),
+        ),
+      );
       try {
-        await _p.setAudioSource(source).timeout(PlaybackProbe.loadTimeout);
+        if (candidates.isEmpty) {
+          await _p
+              .setAudioSource(AudioSource.file(t.uri.trim()))
+              .timeout(PlaybackProbe.loadTimeout);
+        } else {
+          Object? lastErr;
+          var loaded = false;
+          for (final c in candidates) {
+            try {
+              await _p
+                  .setAudioSource(AudioSource.uri(c.uri, headers: c.headers))
+                  .timeout(PlaybackProbe.loadTimeout);
+              playUri = c.uri;
+              loaded = true;
+              break;
+            } catch (e) {
+              lastErr = e;
+              unawaited(_p.stop().catchError((_) {}));
+            }
+          }
+          if (!loaded) throw lastErr ?? StateError('load failed');
+        }
         await _p.setSpeed(store.speed);
         if (resume) {
           final p = store.progress[t.id];
@@ -491,7 +586,8 @@ class PlayerController extends ChangeNotifier {
         // Don't leave a half-loading source to start on its own.
         unawaited(_p.stop().catchError((_) {}));
         throw PlaybackException(
-            PlaybackProbe.friendlyError(e, uri: playUri, loadTimeout: true));
+          PlaybackProbe.friendlyError(e, uri: playUri, loadTimeout: true),
+        );
       } catch (e) {
         throw PlaybackException(PlaybackProbe.friendlyError(e, uri: playUri));
       }
@@ -607,8 +703,10 @@ class PlayerController extends ChangeNotifier {
         await handler!.play();
         lastError = null;
       } catch (e) {
-        lastError = PlaybackProbe.friendlyError(e,
-            uri: current == null ? null : Uri.tryParse(current!.uri.trim()));
+        lastError = PlaybackProbe.friendlyError(
+          e,
+          uri: current == null ? null : Uri.tryParse(current!.uri.trim()),
+        );
       }
     }
     notifyListeners();
@@ -698,7 +796,10 @@ class PlayerController extends ChangeNotifier {
       if (handler == null) return;
       if (_p.processingState == ProcessingState.idle) return;
       store.setProgress(
-          t.id, _p.position.inSeconds, _p.duration?.inSeconds ?? t.durationSec);
+        t.id,
+        _p.position.inSeconds,
+        _p.duration?.inSeconds ?? t.durationSec,
+      );
     }
     store.save();
   }

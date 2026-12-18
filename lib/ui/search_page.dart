@@ -131,11 +131,12 @@ class _SearchPageState extends State<SearchPage> {
             runSpacing: 8,
             children: [
               for (final name in const [
-                'Apple Podcasts',
                 '小宇宙',
-                'Bilibili',
                 'YouTube',
-                '喜马拉雅公开单集',
+                'Spotify',
+                'Apple Podcast',
+                '喜马拉雅',
+                '番茄',
                 'RSS / OPML',
               ])
                 ActionChip(label: Text(name), onPressed: _guide),

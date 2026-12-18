@@ -16,6 +16,7 @@ import '../core/updater.dart';
 import '../core/rss.dart';
 import '../main.dart';
 import 'catalog_page.dart';
+import 'hub_page.dart';
 import 'pages.dart';
 import 'playlist_page.dart';
 import 'share_actions.dart';
@@ -55,7 +56,9 @@ class _HomeShellState extends State<HomeShell> {
         title: const Text('Earstash'),
         actions: [
           IconButton(
-            icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            icon: Icon(
+              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            ),
             onPressed: () {
               store.themeMode = dark ? 'light' : 'dark';
               store.save();
@@ -70,7 +73,8 @@ class _HomeShellState extends State<HomeShell> {
             if (player.initError != null)
               MaterialBanner(
                 content: Text(
-                    '${L.t('audio_init_failed')}\n${player.initError}'),
+                  '${L.t('audio_init_failed')}\n${player.initError}',
+                ),
                 actions: [
                   TextButton(
                     onPressed: player.retryInit,
@@ -80,8 +84,7 @@ class _HomeShellState extends State<HomeShell> {
               ),
             if (player.lastError != null)
               MaterialBanner(
-                content:
-                    Text('${L.t('play_failed')}: ${player.lastError}'),
+                content: Text('${L.t('play_failed')}: ${player.lastError}'),
                 actions: [
                   TextButton(
                     onPressed: player.clearLastError,
@@ -92,7 +95,8 @@ class _HomeShellState extends State<HomeShell> {
             Expanded(
               child: switch (_tab) {
                 0 => const _HomeTab(),
-                1 => const _LibraryTab(),
+                1 => const HubTab(),
+                2 => const _LibraryTab(),
                 _ => const _SettingsTab(),
               },
             ),
@@ -105,13 +109,21 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: [
           NavigationDestination(
-              icon: const Icon(Icons.home_outlined), label: L.t('home')),
+            icon: const Icon(Icons.home_outlined),
+            label: L.t('home'),
+          ),
           NavigationDestination(
-              icon: const Icon(Icons.library_music_outlined),
-              label: L.t('library')),
+            icon: const Icon(Icons.hub_outlined),
+            label: L.t('hub'),
+          ),
           NavigationDestination(
-              icon: const Icon(Icons.settings_outlined),
-              label: L.t('settings')),
+            icon: const Icon(Icons.library_music_outlined),
+            label: L.t('library'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.settings_outlined),
+            label: L.t('settings'),
+          ),
         ],
       ),
     );
@@ -138,20 +150,32 @@ class MiniPlayer extends StatelessWidget {
       child: ListTile(
         leading: _art(t.artwork),
         title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(t.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(
+        subtitle: Text(
+          t.subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
               icon: const Icon(Icons.skip_previous),
-              onPressed: player.previous),
-          IconButton(
-            icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
-            onPressed: player.toggle,
-          ),
-          IconButton(
-              icon: const Icon(Icons.skip_next), onPressed: player.next),
-        ]),
-        onTap: () => Navigator.push(context,
-            MaterialPageRoute(builder: (_) => const PlayerPage())),
+              onPressed: player.previous,
+            ),
+            IconButton(
+              icon: Icon(player.playing ? Icons.pause : Icons.play_arrow),
+              onPressed: player.toggle,
+            ),
+            IconButton(
+              icon: const Icon(Icons.skip_next),
+              onPressed: player.next,
+            ),
+          ],
+        ),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PlayerPage()),
+        ),
       ),
     );
   }
@@ -183,22 +207,24 @@ class _HomeTabState extends State<_HomeTab> {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
     if (looksLikeSearchPhrase(input)) {
-      Navigator.push(context,
-          MaterialPageRoute(
-              builder: (_) => SearchPage(initialQuery: input)));
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SearchPage(initialQuery: input)),
+      );
       return;
     }
     setState(() => _busy = true);
     try {
       if (LinkResolver.classify(input) == LinkKind.feed) {
         final sub = await Rss.fetch(LinkResolver.extractUrl(input) ?? input);
-        store.subscriptions
-            .removeWhere((s) => s.feedUrl == sub.feedUrl);
+        store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
         store.subscriptions.insert(0, sub);
         await store.save();
         if (mounted) {
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)),
+          );
         }
       } else {
         final track = await LinkResolver.resolve(input);
@@ -225,8 +251,11 @@ class _HomeTabState extends State<_HomeTab> {
           padding: const EdgeInsets.only(bottom: 12),
           children: [
             ListTile(
-              title: Text(track.title,
-                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              title: Text(
+                track.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(track.subtitle),
             ),
             ListTile(
@@ -236,11 +265,15 @@ class _HomeTabState extends State<_HomeTab> {
                 Navigator.pop(c);
                 final ok = await player.playTracks([track], 0);
                 if (ok && mounted) {
-                  Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const PlayerPage()));
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PlayerPage()),
+                  );
                 } else if (mounted) {
-                  snack(context,
-                      '${L.t('play_failed')}: ${player.lastError ?? ''}');
+                  snack(
+                    context,
+                    '${L.t('play_failed')}: ${player.lastError ?? ''}',
+                  );
                 }
               },
             ),
@@ -269,12 +302,15 @@ class _HomeTabState extends State<_HomeTab> {
 
   Future<void> _importPlaylist() async {
     final res = await FilePicker.pickFile(
-        type: FileType.custom, allowedExtensions: ['opml', 'xml']);
+      type: FileType.custom,
+      allowedExtensions: ['opml', 'xml'],
+    );
     final path = res?.path;
     if (path == null) return;
     try {
-      final playlist =
-          PlaylistExport.parseOpml(await File(path).readAsString());
+      final playlist = PlaylistExport.parseOpml(
+        await File(path).readAsString(),
+      );
       if (playlist == null) {
         if (mounted) snack(context, L.t('empty_playlist'));
         return;
@@ -282,8 +318,10 @@ class _HomeTabState extends State<_HomeTab> {
       store.playlists.insert(0, playlist);
       await store.save();
       if (mounted) {
-        snack(context,
-            '${playlist.name} · ${playlist.tracks.length} ${L.t('tracks')}');
+        snack(
+          context,
+          '${playlist.name} · ${playlist.tracks.length} ${L.t('tracks')}',
+        );
       }
     } catch (e) {
       if (mounted) snack(context, '$e');
@@ -297,8 +335,10 @@ class _HomeTabState extends State<_HomeTab> {
     try {
       final sub = await subscribeFeed(preset.feedUrl);
       if (mounted) {
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)),
+        );
       }
     } catch (e) {
       if (mounted) snack(context, '$e');
@@ -315,12 +355,16 @@ class _HomeTabState extends State<_HomeTab> {
         if (mounted) snack(context, L.t('empty_catalog'));
         return;
       }
-      final tracks =
-          sub.episodes.take(20).map((e) => episodeTrack(sub, e)).toList();
+      final tracks = sub.episodes
+          .take(20)
+          .map((e) => episodeTrack(sub, e))
+          .toList();
       final ok = await player.playTracks(tracks, 0);
       if (ok && mounted) {
-        Navigator.push(context,
-            MaterialPageRoute(builder: (_) => const PlayerPage()));
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PlayerPage()),
+        );
       } else if (mounted) {
         snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
       }
@@ -335,8 +379,10 @@ class _HomeTabState extends State<_HomeTab> {
     setState(() => _busyFeed = preset.feedUrl);
     try {
       final sub = await subscribeFeed(preset.feedUrl);
-      final latest =
-          sub.episodes.take(10).map((e) => episodeTrack(sub, e)).toList();
+      final latest = sub.episodes
+          .take(10)
+          .map((e) => episodeTrack(sub, e))
+          .toList();
       if (mounted && latest.isNotEmpty) {
         final added = await addTracksToPlaylist(context, latest);
         if (mounted && added > 0) {
@@ -364,21 +410,28 @@ class _HomeTabState extends State<_HomeTab> {
       height: homeRowAvatarSize,
       color: HSLColor.fromAHSL(1, hue, 0.45, 0.42).toColor(),
       alignment: Alignment.center,
-      child: Text(p.title.characters.first,
-          style: const TextStyle(
-              color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+      child: Text(
+        p.title.characters.first,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: p.artworkUrl == null
           ? fallback
-          : Image.network(p.artworkUrl!,
+          : Image.network(
+              p.artworkUrl!,
               width: homeRowAvatarSize,
               height: homeRowAvatarSize,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,
               loadingBuilder: (_, child, progress) =>
-                  progress == null ? child : fallback),
+                  progress == null ? child : fallback,
+            ),
     );
   }
 
@@ -401,15 +454,18 @@ class _HomeTabState extends State<_HomeTab> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(p.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall),
                   Text(
-                      '${p.desc(L.isZh)} · ${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall),
+                    p.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text(
+                    '${p.desc(L.isZh)} · ${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ),
             ),
@@ -425,14 +481,17 @@ class _HomeTabState extends State<_HomeTab> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 textStyle: const TextStyle(fontSize: 12),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999)),
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
               onPressed: busy ? null : () => _openPreset(p),
-              child: Text(busy
-                  ? '…'
-                  : subbed
-                      ? L.t('subscribed')
-                      : L.t('subscribe')),
+              child: Text(
+                busy
+                    ? '…'
+                    : subbed
+                    ? L.t('subscribed')
+                    : L.t('subscribe'),
+              ),
             ),
           ],
         ),
@@ -441,26 +500,28 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _chip(String label, String? value) => Padding(
-        padding: const EdgeInsets.only(right: 6),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: _filter == value,
-          visualDensity: VisualDensity.compact,
-          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-          onSelected: (_) => setState(() => _filter = value),
-        ),
-      );
+    padding: const EdgeInsets.only(right: 6),
+    child: ChoiceChip(
+      label: Text(label),
+      selected: _filter == value,
+      visualDensity: VisualDensity.compact,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      onSelected: (_) => setState(() => _filter = value),
+    ),
+  );
 
   List<PresetFeed> _filtered(String lang) =>
       homeFilteredRecommendations(lang, _filter);
 
   String _greeting() {
     final h = DateTime.now().hour;
-    return L.t(h < 12
-        ? 'greet_morning'
-        : h < 18
-            ? 'greet_afternoon'
-            : 'greet_evening');
+    return L.t(
+      h < 12
+          ? 'greet_morning'
+          : h < 18
+          ? 'greet_afternoon'
+          : 'greet_evening',
+    );
   }
 
   @override
@@ -472,10 +533,8 @@ class _HomeTabState extends State<_HomeTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
-        Text(_greeting(),
-            style: Theme.of(context).textTheme.headlineSmall),
-        Text(L.t('greet_sub'),
-            style: Theme.of(context).textTheme.bodySmall),
+        Text(_greeting(), style: Theme.of(context).textTheme.headlineSmall),
+        Text(L.t('greet_sub'), style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
         // Compact listen/search row (prototype pill).
         Row(
@@ -484,17 +543,19 @@ class _HomeTabState extends State<_HomeTab> {
               child: TextField(
                 controller: _ctrl,
                 decoration: InputDecoration(
-                    hintText: L.t('paste_hint'),
-                    isDense: true,
-                    suffixIcon: _ctrl.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            tooltip: L.t('clear'),
-                            onPressed: () => _ctrl.clear(),
-                          ),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999))),
+                  hintText: L.t('paste_hint'),
+                  isDense: true,
+                  suffixIcon: _ctrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          tooltip: L.t('clear'),
+                          onPressed: () => _ctrl.clear(),
+                        ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
                 onSubmitted: (_) => _go(),
               ),
             ),
@@ -508,8 +569,10 @@ class _HomeTabState extends State<_HomeTab> {
             ),
             FilledButton(
               style: FilledButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999))),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
               onPressed: _busy ? null : _go,
               child: Text(_busy ? '…' : L.t('go')),
             ),
@@ -517,8 +580,10 @@ class _HomeTabState extends State<_HomeTab> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-          child: Text(L.t('search_note'),
-              style: Theme.of(context).textTheme.labelSmall),
+          child: Text(
+            L.t('search_note'),
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
         ),
         if (store.recent.isNotEmpty) ...[
           const SizedBox(height: 22),
@@ -540,37 +605,46 @@ class _HomeTabState extends State<_HomeTab> {
                       onTap: () => player.playTracks([t], 0),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        child: Row(children: [
-                          _art(t.artwork),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
-                              children: [
-                                Text(t.title,
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            _art(t.artwork),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
                                         .textTheme
-                                        .titleSmall),
-                                Text(_progressLabel(t),
+                                        .titleSmall,
+                                  ),
+                                  Text(
+                                    _progressLabel(t),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
                                         .textTheme
-                                        .labelSmall),
-                                if (p != null) ...[
-                                  const SizedBox(height: 6),
-                                  LinearProgressIndicator(
-                                      value: p.fraction, minHeight: 3),
+                                        .labelSmall,
+                                  ),
+                                  if (p != null) ...[
+                                    const SizedBox(height: 6),
+                                    LinearProgressIndicator(
+                                      value: p.fraction,
+                                      minHeight: 3,
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                        ]),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -584,8 +658,10 @@ class _HomeTabState extends State<_HomeTab> {
           children: [
             Expanded(child: _section(context, L.t('recommendations'))),
             TextButton(
-              onPressed: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const CatalogPage())),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const CatalogPage()),
+              ),
               child: Text('${L.t('view_all')} ${presetFeeds.length} ›'),
             ),
           ],
@@ -593,13 +669,21 @@ class _HomeTabState extends State<_HomeTab> {
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            _chip('${L.t('all')} ${presetFeeds.length}', null),
-            _chip('中文 ${presetFeeds.where((p) => p.lang == 'zh').length}', 'zh'),
-            _chip('English ${presetFeeds.where((p) => p.lang == 'en').length}', 'en'),
-            for (final e in catalogCategories.entries)
-              _chip(L.isZh ? e.value.$1 : e.value.$2, e.key),
-          ]),
+          child: Row(
+            children: [
+              _chip('${L.t('all')} ${presetFeeds.length}', null),
+              _chip(
+                '中文 ${presetFeeds.where((p) => p.lang == 'zh').length}',
+                'zh',
+              ),
+              _chip(
+                'English ${presetFeeds.where((p) => p.lang == 'en').length}',
+                'en',
+              ),
+              for (final e in catalogCategories.entries)
+                _chip(L.isZh ? e.value.$1 : e.value.$2, e.key),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         GridView.builder(
@@ -628,33 +712,40 @@ class _HomeTabState extends State<_HomeTab> {
         if (store.subscriptions.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_subs'),
-                style: Theme.of(context).textTheme.bodySmall),
+            child: Text(
+              L.t('empty_subs'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         for (final s in store.subscriptions) ...[
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: _art(s.artwork),
-            title: Text(s.title,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(s.episodes.isEmpty
-                ? '${s.episodes.length} ${L.t('episodes')}'
-                : '${s.episodes.first.title} · ${s.episodes.length} ${L.t('episodes')}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              s.episodes.isEmpty
+                  ? '${s.episodes.length} ${L.t('episodes')}'
+                  : '${s.episodes.first.title} · ${s.episodes.length} ${L.t('episodes')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: s.episodes.isEmpty
                 ? null
                 : IconButton(
                     icon: const Icon(Icons.play_circle_outline),
                     tooltip: L.t('play_latest'),
                     onPressed: () => player.playTracks(
-                        s.episodes
-                            .take(20)
-                            .map((e) => episodeTrack(s, e))
-                            .toList(),
-                        0),
+                      s.episodes
+                          .take(20)
+                          .map((e) => episodeTrack(s, e))
+                          .toList(),
+                      0,
+                    ),
                   ),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => PodcastPage(sub: s))),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => PodcastPage(sub: s)),
+            ),
           ),
           const Divider(height: 1),
         ],
@@ -677,24 +768,26 @@ class _HomeTabState extends State<_HomeTab> {
         if (store.playlists.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_playlist'),
-                style: Theme.of(context).textTheme.bodySmall),
+            child: Text(
+              L.t('empty_playlist'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         for (final p in store.playlists)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.queue_music),
-            title: Text(p.name,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text('${p.tracks.length} ${L.t('tracks')}'),
             trailing: IconButton(
               icon: const Icon(Icons.ios_share_outlined),
               tooltip: L.t('export_share'),
               onPressed: () => showPlaylistExport(context, p),
             ),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(
-                    builder: (_) => PlaylistPage(playlist: p))),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => PlaylistPage(playlist: p)),
+            ),
           ),
         const SizedBox(height: 12),
         Card(
@@ -702,8 +795,10 @@ class _HomeTabState extends State<_HomeTab> {
             leading: const Icon(Icons.menu_book_outlined),
             title: Text(L.t('text_listen')),
             subtitle: Text(L.t('text_listen_sub')),
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const TextBookPage())),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const TextBookPage()),
+            ),
           ),
         ),
       ],
@@ -724,14 +819,18 @@ class _HomeTabState extends State<_HomeTab> {
       builder: (c) => AlertDialog(
         title: Text(L.t('add_feed')),
         content: TextField(
-            controller: ctrl,
-            decoration: InputDecoration(hintText: L.t('feed_hint'))),
+          controller: ctrl,
+          decoration: InputDecoration(hintText: L.t('feed_hint')),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, ctrl.text.trim()),
-              child: Text(L.t('subscribe'))),
+            onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+            child: Text(L.t('subscribe')),
+          ),
         ],
       ),
     );
@@ -751,9 +850,9 @@ class _HomeTabState extends State<_HomeTab> {
 }
 
 Widget _section(BuildContext context, String s) => Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(s, style: Theme.of(context).textTheme.titleMedium),
-    );
+  padding: const EdgeInsets.only(bottom: 4),
+  child: Text(s, style: Theme.of(context).textTheme.titleMedium),
+);
 
 Widget _art(String? url) {
   if (url == null || url.isEmpty) {
@@ -761,12 +860,14 @@ Widget _art(String? url) {
   }
   return ClipRRect(
     borderRadius: BorderRadius.circular(8),
-    child: Image.network(url,
-        width: 44,
-        height: 44,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) =>
-            const CircleAvatar(child: Icon(Icons.podcasts, size: 18))),
+    child: Image.network(
+      url,
+      width: 44,
+      height: 44,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) =>
+          const CircleAvatar(child: Icon(Icons.podcasts, size: 18)),
+    ),
   );
 }
 
@@ -774,7 +875,14 @@ class _LibraryTab extends StatelessWidget {
   const _LibraryTab();
 
   static const _audioExt = {
-    'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wav', 'm4b'
+    'mp3',
+    'm4a',
+    'aac',
+    'flac',
+    'ogg',
+    'opus',
+    'wav',
+    'm4b',
   };
 
   Future<void> _importFiles(BuildContext context) async {
@@ -784,13 +892,15 @@ class _LibraryTab extends StatelessWidget {
     );
     for (final f in res) {
       if (f.path == null) continue;
-      store.localTracks.add(Track(
-        id: 'local:${f.path}',
-        title: f.name.replaceAll(RegExp(r'\.[^.]+$'), ''),
-        subtitle: L.t('local_files'),
-        uri: f.path!,
-        source: TrackSource.local,
-      ));
+      store.localTracks.add(
+        Track(
+          id: 'local:${f.path}',
+          title: f.name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+          subtitle: L.t('local_files'),
+          uri: f.path!,
+          source: TrackSource.local,
+        ),
+      );
     }
     await store.save();
   }
@@ -799,22 +909,26 @@ class _LibraryTab extends StatelessWidget {
     final dirUri = await FilePicker.pickDirectory();
     if (dirUri == null || dirUri.scheme != 'file') return;
     final dir = dirUri.toFilePath();
-    final files = Directory(dir)
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) =>
-            _audioExt.contains(f.path.split('.').last.toLowerCase()))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+    final files =
+        Directory(dir)
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where(
+              (f) => _audioExt.contains(f.path.split('.').last.toLowerCase()),
+            )
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
     for (final f in files) {
       final name = f.uri.pathSegments.last;
-      store.localTracks.add(Track(
-        id: 'local:${f.path}',
-        title: name.replaceAll(RegExp(r'\.[^.]+$'), ''),
-        subtitle: dir.split(Platform.pathSeparator).last,
-        uri: f.path,
-        source: TrackSource.local,
-      ));
+      store.localTracks.add(
+        Track(
+          id: 'local:${f.path}',
+          title: name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+          subtitle: dir.split(Platform.pathSeparator).last,
+          uri: f.path,
+          source: TrackSource.local,
+        ),
+      );
     }
     await store.save();
   }
@@ -848,15 +962,20 @@ class _LibraryTab extends StatelessWidget {
         if (store.localTracks.isEmpty && store.books.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(L.t('empty_library'),
-                style: Theme.of(context).textTheme.bodySmall),
+            child: Text(
+              L.t('empty_library'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         for (var i = 0; i < store.localTracks.length; i++)
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.music_note_outlined),
-            title: Text(store.localTracks[i].title,
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+            title: Text(
+              store.localTracks[i].title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             subtitle: Text(store.localTracks[i].subtitle),
             onTap: () => player.playTracks(store.localTracks, i),
           ),
@@ -867,11 +986,16 @@ class _LibraryTab extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.menu_book_outlined),
-              title: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle:
-                  Text('${b.chapterTitles.length} ${L.t('chapters')}'),
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => BookPage(book: b))),
+              title: Text(
+                b.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text('${b.chapterTitles.length} ${L.t('chapters')}'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => BookPage(book: b)),
+              ),
             ),
         ],
       ],
@@ -970,7 +1094,9 @@ class _SettingsTab extends StatelessWidget {
 
   Future<void> _importOpml(BuildContext context) async {
     final res = await FilePicker.pickFile(
-        type: FileType.custom, allowedExtensions: ['opml', 'xml']);
+      type: FileType.custom,
+      allowedExtensions: ['opml', 'xml'],
+    );
     final path = res?.path;
     if (path == null) return;
     try {
@@ -978,8 +1104,9 @@ class _SettingsTab extends StatelessWidget {
       var added = 0;
       for (final e in entries) {
         if (store.subscriptions.any((s) => s.feedUrl == e.feedUrl)) continue;
-        store.subscriptions
-            .add(Subscription(feedUrl: e.feedUrl, title: e.title));
+        store.subscriptions.add(
+          Subscription(feedUrl: e.feedUrl, title: e.title),
+        );
         added++;
       }
       await store.save();
@@ -1032,10 +1159,9 @@ class _AiSettingsState extends State<_AiSettings> {
   }
 
   Widget _fieldLabel(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child:
-            Text(text, style: Theme.of(context).textTheme.labelSmall),
-      );
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(text, style: Theme.of(context).textTheme.labelSmall),
+  );
 
   Future<void> _save() async {
     store.ai
@@ -1060,15 +1186,12 @@ class _AiSettingsState extends State<_AiSettings> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.subtitles_outlined),
           title: Text(L.t('ai_settings')),
-          subtitle: Text(store.ai.configured
-              ? store.ai.base
-              : L.t('ai_not_configured')),
+          subtitle: Text(
+            store.ai.configured ? store.ai.base : L.t('ai_not_configured'),
+          ),
         ),
         _fieldLabel(L.t('ai_endpoint')),
-        TextField(
-          controller: _endpoint,
-          keyboardType: TextInputType.url,
-        ),
+        TextField(controller: _endpoint, keyboardType: TextInputType.url),
         const SizedBox(height: 12),
         _fieldLabel(L.t('ai_key')),
         TextField(
@@ -1076,55 +1199,63 @@ class _AiSettingsState extends State<_AiSettings> {
           obscureText: !_showKey,
           decoration: InputDecoration(
             suffixIcon: IconButton(
-              icon: Icon(
-                  _showKey ? Icons.visibility_off : Icons.visibility),
+              icon: Icon(_showKey ? Icons.visibility_off : Icons.visibility),
               onPressed: () => setState(() => _showKey = !_showKey),
             ),
           ),
         ),
         const SizedBox(height: 12),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _fieldLabel(L.t('ai_whisper_model')),
                   TextField(controller: _whisper),
-                ]),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _fieldLabel(L.t('ai_chat_model')),
                   TextField(controller: _chat),
-                ]),
-          ),
-        ]),
+                ],
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
-        Row(children: [
-          Text(L.t('ai_target_lang')),
-          const SizedBox(width: 12),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'zh', label: Text('中文')),
-              ButtonSegment(value: 'en', label: Text('EN')),
-              ButtonSegment(value: 'ja', label: Text('日本語')),
-              ButtonSegment(value: 'ko', label: Text('한국어')),
-            ],
-            selected: {store.ai.targetLang},
-            onSelectionChanged: (s) async {
-              store.ai.targetLang = s.first;
-              await store.save();
-              if (mounted) setState(() {});
-            },
-          ),
-        ]),
+        Row(
+          children: [
+            Text(L.t('ai_target_lang')),
+            const SizedBox(width: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'zh', label: Text('中文')),
+                ButtonSegment(value: 'en', label: Text('EN')),
+                ButtonSegment(value: 'ja', label: Text('日本語')),
+                ButtonSegment(value: 'ko', label: Text('한국어')),
+              ],
+              selected: {store.ai.targetLang},
+              onSelectionChanged: (s) async {
+                store.ai.targetLang = s.first;
+                await store.save();
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(L.t('ai_cost'),
-              style: Theme.of(context).textTheme.bodySmall),
+          child: Text(
+            L.t('ai_cost'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         FilledButton.tonal(onPressed: _save, child: Text(L.t('save'))),
       ],

@@ -10,12 +10,28 @@ import 'models.dart';
 /// Closed/paywalled platforms are refused honestly, never parsed:
 /// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc. No login state is
 /// read or stored; Bilibili guest buvid is memory-only.
-enum LinkKind { bilibili, youtube, feed, directAudio, publicPage, applePodcasts, closed, unsupported }
+enum LinkKind {
+  bilibili,
+  youtube,
+  feed,
+  directAudio,
+  publicPage,
+  applePodcasts,
+  closed,
+  unsupported,
+}
 
 class LinkResolver {
   static const _closedHosts = [
-    'fanqie', 'fqnovel', 'music.163.com', 'y.qq.com',
-    'kugou', 'kuwo', 'migu', 'qidian', 'jjwxc',
+    'fanqie',
+    'fqnovel',
+    'music.163.com',
+    'y.qq.com',
+    'kugou',
+    'kuwo',
+    'migu',
+    'qidian',
+    'jjwxc',
   ];
 
   static bool isClosed(String url) =>
@@ -50,6 +66,7 @@ class LinkResolver {
     // Ximalaya albums/paywalled stay closed below.
     if (host.contains('xiaoyuzhoufm.com')) return LinkKind.publicPage;
     if (host.contains('ximalaya.com')) {
+      if (uri.path.toLowerCase().endsWith('.xml')) return LinkKind.feed;
       return uri.path.contains('/sound/')
           ? LinkKind.publicPage
           : LinkKind.closed;
@@ -113,7 +130,6 @@ class LinkResolver {
     }
   }
 
-
   // ---- Public page og:audio (Xiaoyuzhou / Ximalaya free) ----
   // Only metadata the page itself publishes to anonymous visitors.
   // No login, no paywall bypass: if og:audio is absent we refuse.
@@ -157,8 +173,8 @@ class LinkResolver {
       subtitle: host.contains('xiaoyuzhou')
           ? '小宇宙'
           : host.contains('ximalaya')
-              ? '喜马拉雅'
-              : host,
+          ? '喜马拉雅'
+          : host,
       uri: audio,
       artwork: _og(html, 'image'),
       source: TrackSource.link,
@@ -169,17 +185,22 @@ class LinkResolver {
   static Future<Track> _publicPage(String url) async {
     final http.Response res;
     try {
-      res = await http.get(Uri.parse(url), headers: {
-        'User-Agent': _biliUa,
-        'Accept': 'text/html',
-      }).timeout(const Duration(seconds: 20));
+      res = await http
+          .get(
+            Uri.parse(url),
+            headers: {'User-Agent': _biliUa, 'Accept': 'text/html'},
+          )
+          .timeout(const Duration(seconds: 20));
     } catch (_) {
       throw Exception(L.t('public_page_failed'));
     }
     if (res.statusCode != 200) {
       throw Exception(L.t('public_page_failed'));
     }
-    final track = parsePublicPage(url, utf8.decode(res.bodyBytes, allowMalformed: true));
+    final track = parsePublicPage(
+      url,
+      utf8.decode(res.bodyBytes, allowMalformed: true),
+    );
     if (track == null) throw Exception(L.t('public_page_failed'));
     return track;
   }
@@ -198,7 +219,8 @@ class LinkResolver {
     final results = decoded['results'];
     if (results is! List) return null;
     for (final r in results) {
-      if (r is Map && r['kind'] == 'podcast-episode' &&
+      if (r is Map &&
+          r['kind'] == 'podcast-episode' &&
           (r['episodeUrl'] as String?)?.isNotEmpty == true) {
         return Track(
           id: 'apple:${r['trackId']}',
@@ -221,18 +243,22 @@ class LinkResolver {
     final lookup = episodeId != null
         ? 'https://itunes.apple.com/lookup?id=$episodeId'
         : showId != null
-            ? 'https://itunes.apple.com/lookup?id=$showId&entity=podcastEpisode&limit=1'
-            : null;
+        ? 'https://itunes.apple.com/lookup?id=$showId&entity=podcastEpisode&limit=1'
+        : null;
     if (lookup == null) throw Exception(L.t('public_page_failed'));
     final http.Response res;
     try {
-      res = await http.get(Uri.parse(lookup),
-          headers: {'User-Agent': _ua}).timeout(const Duration(seconds: 20));
+      res = await http
+          .get(Uri.parse(lookup), headers: {'User-Agent': _ua})
+          .timeout(const Duration(seconds: 20));
     } catch (_) {
       throw Exception(L.t('public_page_failed'));
     }
     final track = res.statusCode == 200
-        ? parseAppleLookup(url, utf8.decode(res.bodyBytes, allowMalformed: true))
+        ? parseAppleLookup(
+            url,
+            utf8.decode(res.bodyBytes, allowMalformed: true),
+          )
         : null;
     if (track == null) throw Exception(L.t('public_page_failed'));
     return track;
@@ -250,10 +276,10 @@ class LinkResolver {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
   static Map<String, String> get _biliHeaders => {
-        'User-Agent': _biliUa,
-        'Referer': 'https://www.bilibili.com',
-        if (_buvid3 != null) 'Cookie': 'buvid3=$_buvid3; buvid4=${_buvid4 ?? ''}',
-      };
+    'User-Agent': _biliUa,
+    'Referer': 'https://www.bilibili.com',
+    if (_buvid3 != null) 'Cookie': 'buvid3=$_buvid3; buvid4=${_buvid4 ?? ''}',
+  };
 
   static Future<Track> _bilibili(String input) async {
     var target = input;
@@ -267,10 +293,13 @@ class LinkResolver {
       throw Exception('Bilibili: no BV/av id in link ($target)');
     }
     await _ensureBuvid();
-    final view = await _biliJson(Uri.https(
+    final view = await _biliJson(
+      Uri.https(
         'api.bilibili.com',
         '/x/web-interface/view',
-        bv != null ? {'bvid': bv} : {'aid': av!}));
+        bv != null ? {'bvid': bv} : {'aid': av!},
+      ),
+    );
     _checkBiliCode(view, 'view');
     final data = view['data'] as Map<String, dynamic>;
     final bvid = (data['bvid'] as String?) ?? bv ?? 'av$av';
@@ -289,17 +318,23 @@ class LinkResolver {
       dur = page['duration'] as int? ?? dur;
     }
     final play = await _biliPlayUrl(bvid, cid);
-    final dash = (play['data'] as Map<String, dynamic>?)?['dash']
-        as Map<String, dynamic>?;
-    final audios = ((dash?['audio'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
-        .toList()
-      ..sort((a, b) => ((b['bandwidth'] as num?) ?? 0)
-          .compareTo((a['bandwidth'] as num?) ?? 0));
+    final dash =
+        (play['data'] as Map<String, dynamic>?)?['dash']
+            as Map<String, dynamic>?;
+    final audios =
+        ((dash?['audio'] as List?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
+            .toList()
+          ..sort(
+            (a, b) => ((b['bandwidth'] as num?) ?? 0).compareTo(
+              (a['bandwidth'] as num?) ?? 0,
+            ),
+          );
     if (audios.isEmpty) {
       throw Exception(
-          'Bilibili: no audio stream returned (login/member/region content is not bypassed)');
+        'Bilibili: no audio stream returned (login/member/region content is not bypassed)',
+      );
     }
     final best = audios.first;
     return Track(
@@ -310,12 +345,17 @@ class LinkResolver {
       artwork: pic,
       source: TrackSource.link,
       durationSec: dur,
-      headers: const {'Referer': 'https://www.bilibili.com', 'User-Agent': _biliUa},
+      headers: const {
+        'Referer': 'https://www.bilibili.com',
+        'User-Agent': _biliUa,
+      },
     );
   }
 
   static Future<Map<String, dynamic>> _biliPlayUrl(
-      String bvid, Object? cid) async {
+    String bvid,
+    Object? cid,
+  ) async {
     // Signed first; unsigned as fallback with its own diagnostic.
     try {
       final mixin = await _ensureMixinKey();
@@ -325,14 +365,19 @@ class LinkResolver {
         wtsSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       );
       final json = await _biliJson(
-          Uri.https('api.bilibili.com', '/x/player/wbi/playurl', signed));
+        Uri.https('api.bilibili.com', '/x/player/wbi/playurl', signed),
+      );
       _checkBiliCode(json, 'wbi/playurl');
       return json;
     } catch (signedError) {
-      final json = await _biliJson(Uri.https(
-          'api.bilibili.com',
-          '/x/player/playurl',
-          {'bvid': bvid, 'cid': '$cid', 'fnval': '16', 'fourk': '1'}));
+      final json = await _biliJson(
+        Uri.https('api.bilibili.com', '/x/player/playurl', {
+          'bvid': bvid,
+          'cid': '$cid',
+          'fnval': '16',
+          'fourk': '1',
+        }),
+      );
       _checkBiliCode(json, 'playurl (signed failed: $signedError)');
       return json;
     }
@@ -342,7 +387,8 @@ class LinkResolver {
     final code = json['code'] as int? ?? -1;
     if (code == 0 && json['data'] != null) return;
     throw Exception(switch (code) {
-      -412 => 'Bilibili risk control (-412) at $where; retry later or another network',
+      -412 =>
+        'Bilibili risk control (-412) at $where; retry later or another network',
       -404 || 62002 => 'Bilibili video not found/private (-404) at $where',
       -403 => 'Bilibili refused access (-403) at $where',
       _ => 'Bilibili $where error code $code: ${json['message'] ?? ''}',
@@ -353,7 +399,8 @@ class LinkResolver {
     if (_buvid3 != null) return;
     try {
       final json = await _biliJson(
-          Uri.parse('https://api.bilibili.com/x/frontend/finger/spi'));
+        Uri.parse('https://api.bilibili.com/x/frontend/finger/spi'),
+      );
       final data = json['data'] as Map<String, dynamic>?;
       _buvid3 = data?['b_3'] as String?;
       _buvid4 = data?['b_4'] as String?;
@@ -370,9 +417,11 @@ class LinkResolver {
       return _mixinKey!;
     }
     final json = await _biliJson(
-        Uri.parse('https://api.bilibili.com/x/web-interface/nav'));
-    final wbi = (json['data'] as Map<String, dynamic>?)?['wbi_img']
-        as Map<String, dynamic>?;
+      Uri.parse('https://api.bilibili.com/x/web-interface/nav'),
+    );
+    final wbi =
+        (json['data'] as Map<String, dynamic>?)?['wbi_img']
+            as Map<String, dynamic>?;
     final img = wbi?['img_url'] as String?;
     final sub = wbi?['sub_url'] as String?;
     if (img == null || sub == null) {
@@ -383,14 +432,73 @@ class LinkResolver {
     return _mixinKey!;
   }
 
-  static String _keyFromUrl(String url) =>
-      url.split('/').last.split('.').first;
+  static String _keyFromUrl(String url) => url.split('/').last.split('.').first;
 
   static const _mixinTab = [
-    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5,
-    49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24,
-    55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63,
-    57, 62, 11, 36, 20, 34, 44, 52,
+    46,
+    47,
+    18,
+    2,
+    53,
+    8,
+    23,
+    32,
+    15,
+    50,
+    10,
+    31,
+    58,
+    3,
+    45,
+    35,
+    27,
+    43,
+    5,
+    49,
+    33,
+    9,
+    42,
+    19,
+    29,
+    28,
+    14,
+    39,
+    12,
+    38,
+    41,
+    13,
+    37,
+    48,
+    7,
+    16,
+    24,
+    55,
+    40,
+    61,
+    26,
+    17,
+    0,
+    1,
+    60,
+    51,
+    30,
+    4,
+    22,
+    25,
+    54,
+    21,
+    56,
+    59,
+    6,
+    63,
+    57,
+    62,
+    11,
+    36,
+    20,
+    34,
+    44,
+    52,
   ];
 
   /// WBI mixin key (pure, unit-tested; same spec as ScreenBridge).
@@ -416,9 +524,13 @@ class LinkResolver {
       'wts': '$wtsSeconds',
     };
     final keys = all.keys.toList()..sort();
-    final query =
-        keys.map((k) => '$k=${Uri.encodeComponent(all[k]!)}').join('&');
-    return {...all, 'w_rid': md5.convert(utf8.encode(query + mixinKey)).toString()};
+    final query = keys
+        .map((k) => '$k=${Uri.encodeComponent(all[k]!)}')
+        .join('&');
+    return {
+      ...all,
+      'w_rid': md5.convert(utf8.encode(query + mixinKey)).toString(),
+    };
   }
 
   static Future<Map<String, dynamic>> _biliJson(Uri uri) async {
@@ -439,7 +551,8 @@ class LinkResolver {
           ..followRedirects = false
           ..headers['User-Agent'] = _biliUa;
         final res = await http.Response.fromStream(
-            await req.send().timeout(const Duration(seconds: 10)));
+          await req.send().timeout(const Duration(seconds: 10)),
+        );
         final loc = res.headers['location'];
         if (res.statusCode >= 300 && res.statusCode < 400 && loc != null) {
           current = current.resolve(loc);
@@ -458,18 +571,45 @@ class LinkResolver {
   // ciphered-only formats. Order matches ScreenBridge: VISIONOS first
   // (no cipher/PO token), then ANDROID, IOS, WEB_EMBEDDED.
   static const _ytClients = <_YtClient>[
-    _YtClient('VISIONOS', '101', '1.02',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-        {'deviceMake': 'Apple', 'deviceModel': 'RealityDevice17,1', 'osName': 'visionOS', 'osVersion': '26.5.23O471'}),
-    _YtClient('ANDROID', '3', '20.10.38',
-        'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
-        {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30}),
-    _YtClient('IOS', '5', '20.10.4',
-        'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
-        {'deviceMake': 'Apple', 'deviceModel': 'iPhone16,2', 'osName': 'iPhone', 'osVersion': '18.2.22C152'}),
-    _YtClient('WEB_EMBEDDED_PLAYER', '56', '1.20250219.01.00',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Safari/537.36',
-        {}, embed: true),
+    _YtClient(
+      'VISIONOS',
+      '101',
+      '1.02',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+      {
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
+        'osName': 'visionOS',
+        'osVersion': '26.5.23O471',
+      },
+    ),
+    _YtClient(
+      'ANDROID',
+      '3',
+      '20.10.38',
+      'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+      {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30},
+    ),
+    _YtClient(
+      'IOS',
+      '5',
+      '20.10.4',
+      'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
+      {
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '18.2.22C152',
+      },
+    ),
+    _YtClient(
+      'WEB_EMBEDDED_PLAYER',
+      '56',
+      '1.20250219.01.00',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Safari/537.36',
+      {},
+      embed: true,
+    ),
   ];
 
   static Future<Track> _youtube(String url) async {
@@ -484,14 +624,16 @@ class LinkResolver {
       }
     }
     throw Exception(
-        'YouTube resolve failed on all clients — ${failures.join(' | ')}');
+      'YouTube resolve failed on all clients — ${failures.join(' | ')}',
+    );
   }
 
   static Future<Track> _youtubeViaClient(String id, _YtClient client) async {
     final res = await http
         .post(
           Uri.parse(
-              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
+            'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+          ),
           headers: {
             'Content-Type': 'application/json',
             'User-Agent': client.ua,
@@ -527,27 +669,32 @@ class LinkResolver {
     final playability = j['playabilityStatus'] as Map<String, dynamic>?;
     if (playability?['status'] != 'OK') {
       throw Exception(
-          'not playable: ${playability?['status']} ${playability?['reason'] ?? ''}');
+        'not playable: ${playability?['status']} ${playability?['reason'] ?? ''}',
+      );
     }
     final details = j['videoDetails'] as Map<String, dynamic>? ?? {};
     final streaming = j['streamingData'] as Map<String, dynamic>? ?? {};
-    final formats = ((streaming['adaptiveFormats'] as List?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .where((f) =>
-            (f['mimeType'] as String? ?? '').startsWith('audio/') &&
-            f['url'] != null)
-        .toList()
-      ..sort((a, b) {
-        final am = (a['mimeType'] as String).contains('mp4') ? 1 : 0;
-        final bm = (b['mimeType'] as String).contains('mp4') ? 1 : 0;
-        if (am != bm) return bm - am;
-        return ((b['bitrate'] as num?) ?? 0)
-            .compareTo((a['bitrate'] as num?) ?? 0);
-      });
+    final formats =
+        ((streaming['adaptiveFormats'] as List?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .where(
+              (f) =>
+                  (f['mimeType'] as String? ?? '').startsWith('audio/') &&
+                  f['url'] != null,
+            )
+            .toList()
+          ..sort((a, b) {
+            final am = (a['mimeType'] as String).contains('mp4') ? 1 : 0;
+            final bm = (b['mimeType'] as String).contains('mp4') ? 1 : 0;
+            if (am != bm) return bm - am;
+            return ((b['bitrate'] as num?) ?? 0).compareTo(
+              (a['bitrate'] as num?) ?? 0,
+            );
+          });
     final thumbs =
         ((details['thumbnail'] as Map<String, dynamic>?)?['thumbnails']
-                as List?) ??
-            [];
+            as List?) ??
+        [];
     final artwork = thumbs.isEmpty
         ? null
         : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?);
@@ -556,13 +703,16 @@ class LinkResolver {
       // unreachable on this egress. Probe 1KB; fail -> next client.
       final probeUrl = formats.first['url'] as String;
       try {
-        final probe = await http.get(Uri.parse(probeUrl), headers: {
-          'User-Agent': client.ua,
-          'Range': 'bytes=0-1023',
-        }).timeout(const Duration(seconds: 10));
+        final probe = await http
+            .get(
+              Uri.parse(probeUrl),
+              headers: {'User-Agent': client.ua, 'Range': 'bytes=0-1023'},
+            )
+            .timeout(const Duration(seconds: 10));
         if (probe.statusCode != 200 && probe.statusCode != 206) {
           throw Exception(
-              'audio URL HTTP ${probe.statusCode} (network/proxy egress?)');
+            'audio URL HTTP ${probe.statusCode} (network/proxy egress?)',
+          );
         }
       } on Exception {
         rethrow;
@@ -616,8 +766,14 @@ class LinkResolver {
 }
 
 class _YtClient {
-  const _YtClient(this.name, this.id, this.version, this.ua, this.fields,
-      {this.embed = false});
+  const _YtClient(
+    this.name,
+    this.id,
+    this.version,
+    this.ua,
+    this.fields, {
+    this.embed = false,
+  });
   final String name;
   final String id;
   final String version;

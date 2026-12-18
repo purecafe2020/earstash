@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'ai.dart';
+import 'hub.dart';
 import 'models.dart';
 import 'subtitles.dart';
 
@@ -17,6 +18,7 @@ class Store extends ChangeNotifier {
   List<TextBook> books = [];
   Map<String, Progress> progress = {};
   List<Track> recent = []; // continue-listening, most recent first
+  List<CollectionItem> collections = []; // aggregation hub收藏
   String themeMode = 'system'; // system|light|dark
   String language = 'zh';
   double speed = 1.0;
@@ -35,11 +37,12 @@ class Store extends ChangeNotifier {
     _file = File('${dir.path}/earstash.json');
     if (await _file!.exists()) {
       try {
-        final j = jsonDecode(await _file!.readAsString())
-            as Map<String, dynamic>;
+        final j =
+            jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
         subscriptions = ((j['subscriptions'] as List?) ?? [])
-            .map((e) =>
-                Subscription.fromJson(Map<String, dynamic>.from(e as Map)))
+            .map(
+              (e) => Subscription.fromJson(Map<String, dynamic>.from(e as Map)),
+            )
             .toList();
         playlists = ((j['playlists'] as List?) ?? [])
             .map((e) => Playlist.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -50,11 +53,20 @@ class Store extends ChangeNotifier {
         books = ((j['books'] as List?) ?? [])
             .map((e) => TextBook.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
-        progress = ((j['progress'] as Map?) ?? {}).map((k, v) => MapEntry(
+        progress = ((j['progress'] as Map?) ?? {}).map(
+          (k, v) => MapEntry(
             k.toString(),
-            Progress.fromJson(Map<String, dynamic>.from(v as Map))));
+            Progress.fromJson(Map<String, dynamic>.from(v as Map)),
+          ),
+        );
         recent = ((j['recent'] as List?) ?? [])
             .map((e) => Track.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        collections = ((j['collections'] as List?) ?? [])
+            .map(
+              (e) =>
+                  CollectionItem.fromJson(Map<String, dynamic>.from(e as Map)),
+            )
             .toList();
         themeMode = (j['themeMode'] as String?) ?? 'system';
         language = (j['language'] as String?) ?? 'zh';
@@ -65,12 +77,17 @@ class Store extends ChangeNotifier {
         bilingualSubtitles = (j['bilingualSubtitles'] as bool?) ?? true;
         lastUpdateCheckMs = (j['lastUpdateCheckMs'] as num?)?.toInt() ?? 0;
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
-            (k, v) => MapEntry(
-                k.toString(),
-                ((v as List?) ?? [])
-                    .map((e) => SubtitleLine.fromJson(
-                        Map<String, dynamic>.from(e as Map)))
-                    .toList()));
+          (k, v) => MapEntry(
+            k.toString(),
+            ((v as List?) ?? [])
+                .map(
+                  (e) => SubtitleLine.fromJson(
+                    Map<String, dynamic>.from(e as Map),
+                  ),
+                )
+                .toList(),
+          ),
+        );
       } catch (_) {
         // Corrupt store: start clean rather than crash.
       }
@@ -88,14 +105,16 @@ class Store extends ChangeNotifier {
       'books': books.map((e) => e.toJson()).toList(),
       'progress': progress.map((k, v) => MapEntry(k, v.toJson())),
       'recent': recent.map((e) => e.toJson()).toList(),
+      'collections': collections.map((e) => e.toJson()).toList(),
       'themeMode': themeMode,
       'language': language,
       'speed': speed,
       'ai': ai.toJson(),
       'bilingualSubtitles': bilingualSubtitles,
       'lastUpdateCheckMs': lastUpdateCheckMs,
-      'subtitleCache': subtitleCache
-          .map((k, v) => MapEntry(k, v.map((e) => e.toJson()).toList())),
+      'subtitleCache': subtitleCache.map(
+        (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),
+      ),
     };
     await _file!.writeAsString(jsonEncode(j));
     notifyListeners();
@@ -118,9 +137,10 @@ class Store extends ChangeNotifier {
 
   void setProgress(String trackId, int sec, int? dur) {
     progress[trackId] = Progress(
-        trackId: trackId,
-        positionSec: sec,
-        durationSec: dur,
-        updated: DateTime.now());
+      trackId: trackId,
+      positionSec: sec,
+      durationSec: dur,
+      updated: DateTime.now(),
+    );
   }
 }

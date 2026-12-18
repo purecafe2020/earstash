@@ -1,0 +1,146 @@
+import 'link_resolver.dart';
+
+/// Aggregation hub platforms. Compliant routes only: public RSS /
+/// OPML / public pages play in-app; Spotify & 番茄 are collect +
+/// official jump (no parsing, no paywall/ad bypass, no login).
+enum HubPlatform {
+  xiaoyuzhou,
+  youtube,
+  spotify,
+  apple,
+  ximalaya,
+  fanqie,
+  rss,
+  other,
+}
+
+class HubPlatformInfo {
+  const HubPlatformInfo(
+    this.platform,
+    this.name,
+    this.routeZh,
+    this.routeEn,
+    this.officialUrl,
+    this.inAppPlay,
+  );
+  final HubPlatform platform;
+  final String name;
+  final String routeZh;
+  final String routeEn;
+  final String officialUrl;
+  final bool inAppPlay;
+}
+
+const hubPlatforms = <HubPlatformInfo>[
+  HubPlatformInfo(
+    HubPlatform.xiaoyuzhou,
+    '小宇宙',
+    '公开单集/RSS 原生播放，OPML 导入订阅',
+    'Public episodes/RSS play in-app; OPML import',
+    'https://www.xiaoyuzhoufm.com/',
+    true,
+  ),
+  HubPlatformInfo(
+    HubPlatform.youtube,
+    'YouTube',
+    '公开视频链接熄屏听；收藏统一队列',
+    'Public video links, screen-off listening',
+    'https://www.youtube.com/',
+    true,
+  ),
+  HubPlatformInfo(
+    HubPlatform.spotify,
+    'Spotify',
+    '收藏链接，官方 App 打开（不解析）',
+    'Collect links, open in official app',
+    'https://open.spotify.com/',
+    false,
+  ),
+  HubPlatformInfo(
+    HubPlatform.apple,
+    'Apple Podcast',
+    '公开目录搜索 + RSS 订阅播放',
+    'Public catalog search + RSS playback',
+    'https://podcasts.apple.com/',
+    true,
+  ),
+  HubPlatformInfo(
+    HubPlatform.ximalaya,
+    '喜马拉雅',
+    '公开 RSS/免费单集播放；专辑付费走官方',
+    'Public RSS/free episodes; paid via official',
+    'https://www.ximalaya.com/',
+    true,
+  ),
+  HubPlatformInfo(
+    HubPlatform.fanqie,
+    '番茄',
+    '收藏链接，官方 App 打开（不绕广告）',
+    'Collect links, open in official app',
+    'https://fanqienovel.com/',
+    false,
+  ),
+];
+
+HubPlatform classifyHubUrl(String url) {
+  final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  if (host.contains('xiaoyuzhoufm.com') || host.contains('xyzfm')) {
+    return HubPlatform.xiaoyuzhou;
+  }
+  if (host.contains('youtube.com') || host == 'youtu.be') {
+    return HubPlatform.youtube;
+  }
+  if (host.contains('spotify.com')) return HubPlatform.spotify;
+  if (host.contains('podcasts.apple.com') ||
+      host.contains('itunes.apple.com')) {
+    return HubPlatform.apple;
+  }
+  if (host.contains('ximalaya.com') || host.contains('xmcdn.com')) {
+    return HubPlatform.ximalaya;
+  }
+  if (host.contains('fanqie') || host.contains('fqnovel')) {
+    return HubPlatform.fanqie;
+  }
+  if (LinkResolver.classify(url) == LinkKind.feed) return HubPlatform.rss;
+  return HubPlatform.other;
+}
+
+/// True when the collected link can resolve/play inside Earstash.
+bool hubInAppPlayable(String url) {
+  final p = classifyHubUrl(url);
+  if (p == HubPlatform.spotify || p == HubPlatform.fanqie) return false;
+  final k = LinkResolver.classify(url);
+  return k != LinkKind.closed && k != LinkKind.unsupported;
+}
+
+class CollectionItem {
+  final String id;
+  final String title;
+  final String url;
+  final HubPlatform platform;
+  final DateTime addedAt;
+  const CollectionItem({
+    required this.id,
+    required this.title,
+    required this.url,
+    required this.platform,
+    required this.addedAt,
+  });
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'url': url,
+    'platform': platform.name,
+    'addedAt': addedAt.toIso8601String(),
+  };
+  factory CollectionItem.fromJson(Map<String, dynamic> j) => CollectionItem(
+    id: j['id'] as String,
+    title: (j['title'] as String?) ?? '',
+    url: j['url'] as String,
+    platform: HubPlatform.values.firstWhere(
+      (e) => e.name == j['platform'],
+      orElse: () => HubPlatform.other,
+    ),
+    addedAt: DateTime.tryParse(j['addedAt'] as String? ?? '') ?? DateTime.now(),
+  );
+}
