@@ -9,6 +9,8 @@ import 'package:just_audio/just_audio.dart';
 import 'dialogue.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'presets.dart';
+import 'rss.dart';
 import 'store.dart';
 
 /// Screen-off playback: just_audio (lean, audio-only; no video libs)
@@ -441,6 +443,13 @@ class PlayerController extends ChangeNotifier {
   /// queue-window behaviour can be exercised without a device.
   final Future<void> Function(Track)? _trackStarter;
 
+  /// Injectable for tests: builds the 精选 continuation queue when
+  /// the current list finishes. Defaults to [featuredContinuation].
+  final Future<List<Track>> Function()? _continuation;
+  int _continueRound = 0;
+  bool _continuing = false;
+  bool get continuing => _continuing;
+
   /// Non-null when audio init failed/timed out. The UI shows this
   /// honestly with a retry button; the app itself must still open.
   String? initError;
@@ -459,7 +468,7 @@ class PlayerController extends ChangeNotifier {
   Track? loadingTrack;
 
   PlayerController(this.store,
-      {this._audioInit, this._audioProbe, this._trackStarter});
+      {this._audioInit, this._audioProbe, this._trackStarter, this._continuation});
 
   AudioPlayer get _p => handler!.player;
   Track? get current =>
@@ -851,6 +860,8 @@ class PlayerController extends ChangeNotifier {
   Future<void> next() async {
     if (hasNext) {
       await _switchToGlobal(globalIndex + 1);
+    } else if (await _continueWithFeatured()) {
+      return;
     } else {
       ttsPlaying = false;
       try {
@@ -858,6 +869,89 @@ class PlayerController extends ChangeNotifier {
       } catch (_) {}
       notifyListeners();
     }
+  }
+
+  /// 全部列表播完 -> 自动转精选: build a continuation queue from
+  /// the personalized featured picks (latest episode each) and play
+  /// it; its end continues again with the next rotation. Never
+  /// fires under a sleep timer （播完本集 handled before next(), a
+  /// minute timer means the user wants silence soon), and can be
+  /// turned off in Settings. Returns false = nothing to continue
+  /// with (offline / all feeds failed): stop honestly.
+  Future<bool> _continueWithFeatured() async {
+    if (_continuing || !store.autoContinueFeatured) return false;
+    if (sleepMinutes != null || sleepAfterEpisode) return false;
+    if (queueTracks.isEmpty) return false;
+    _continuing = true;
+    loading = true;
+    notifyListeners();
+    try {
+      final tracks = await (_continuation?.call() ??
+          featuredContinuation(store, round: _continueRound));
+      if (tracks.isEmpty) return false;
+      _continueRound++;
+      return await playTracks(tracks, 0, resume: false);
+    } catch (_) {
+      return false;
+    } finally {
+      _continuing = false;
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Pure rotation (unit-tested): round r starts r*take into the
+  /// picks, wrapping, so consecutive continuations don't repeat.
+  static List<PresetFeed> continuationPicks(List<PresetFeed> picks,
+      {required int round, int take = 8}) {
+    if (picks.isEmpty) return const [];
+    final start = (round * take) % picks.length;
+    return [
+      for (var i = 0; i < take && i < picks.length; i++)
+        picks[(start + i) % picks.length],
+    ];
+  }
+
+  /// Latest episode of each featured pick, fetched in parallel;
+  /// feeds that fail are skipped, never fatal.
+  static Future<List<Track>> featuredContinuation(Store store,
+      {int round = 0}) async {
+    final picks = featuredPicks(
+      store.language,
+      interests: store.interests.toSet(),
+      subscribedFeedUrls: {for (final s in store.subscriptions) s.feedUrl},
+      limit: 24,
+    );
+    final chosen = continuationPicks(picks, round: round);
+    final results = await Future.wait(chosen.map((p) async {
+      try {
+        final sub = await Rss.fetch(p.feedUrl);
+        if (sub.episodes.isEmpty) return null;
+        var ep = sub.episodes.first;
+        for (final e in sub.episodes) {
+          if (e.published != null &&
+              (ep.published == null || e.published!.isAfter(ep.published!))) {
+            ep = e;
+          }
+        }
+        final tr = TranscriptRef.pick(ep.transcripts);
+        return Track(
+          id: ep.guid,
+          title: ep.title,
+          subtitle: '${L.t('featured')} · ${p.title}',
+          uri: ep.audioUrl,
+          artwork: ep.artwork ?? sub.artwork ?? p.artworkUrl,
+          source: TrackSource.podcast,
+          durationSec: ep.durationSec,
+          transcriptUrl: tr?.url,
+          transcriptType: tr?.type,
+          published: ep.published,
+        );
+      } catch (_) {
+        return null;
+      }
+    }));
+    return results.whereType<Track>().toList();
   }
 
   Future<void> previous() async {

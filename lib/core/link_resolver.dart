@@ -72,12 +72,20 @@ class LinkResolver {
           : LinkKind.closed;
     }
     if (host == 'podcasts.apple.com') return LinkKind.applePodcasts;
+    // Public RSS hosted on those domains is still a feed
+    // (e.g. feeds.soundcloud.com/.../sounds.rss).
+    if (looksLikeFeed(url) &&
+        (host.startsWith('feeds.') || url.contains('.rss'))) {
+      return LinkKind.feed;
+    }
     // Spotify/Douyin/Yunting/SoundCloud: no public full audio
     // (preview only / video / login) -> honest unsupported.
     if (host.contains('spotify.com') ||
         host.contains('douyin.com') ||
         host.contains('soundcloud.com') ||
         host.contains('yunting') ||
+        host.contains('radio.cn') ||
+        host.contains('yangshipin.cn') ||
         host.contains('cnr.cn')) {
       return LinkKind.unsupported;
     }
@@ -98,7 +106,8 @@ class LinkResolver {
         host.startsWith('rss.') ||
         host.startsWith('feed.') ||
         url.contains('/podcast') ||
-        url.contains('feed.xyzfm.space');
+        url.contains('feed.xyzfm.space') ||
+        host.contains('streamguys'); // SBS podcast RSS host
   }
 
   static Future<Track> resolve(String input) async {

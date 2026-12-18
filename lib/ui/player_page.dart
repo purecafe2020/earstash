@@ -80,10 +80,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _aiTranslate(Track t) async {
-    if (!store.ai.configured) {
-      _snack(L.t('ai_not_configured'));
-      return;
-    }
+    if (!store.ai.configured) _snack(L.t('ai_free_translate'));
     if (_lines.isEmpty) return;
     setState(() {
       _subsBusy = true;

@@ -10,6 +10,8 @@ enum HubPlatform {
   apple,
   ximalaya,
   fanqie,
+  yunting,
+  yangshipin,
   rss,
   other,
 }
@@ -73,6 +75,22 @@ const hubPlatforms = <HubPlatformInfo>[
     true,
   ),
   HubPlatformInfo(
+    HubPlatform.yunting,
+    '云听',
+    '收藏链接，官方打开（无公开 RSS/API，不解析直播流）',
+    'Collect links, open officially (no public RSS/API)',
+    'https://www.radio.cn/',
+    false,
+  ),
+  HubPlatformInfo(
+    HubPlatform.yangshipin,
+    '央视频',
+    '收藏链接，官方打开（无公开 RSS/API，不解析视频）',
+    'Collect links, open officially (no public RSS/API)',
+    'https://www.yangshipin.cn/',
+    false,
+  ),
+  HubPlatformInfo(
     HubPlatform.fanqie,
     '番茄',
     '收藏链接，官方 App 打开（不绕广告）',
@@ -108,6 +126,10 @@ HubPlatform classifyHubUrl(String url) {
   if (host.contains('fanqie') || host.contains('fqnovel')) {
     return HubPlatform.fanqie;
   }
+  if (host.contains('radio.cn') || host.contains('yunting')) {
+    return HubPlatform.yunting;
+  }
+  if (host.contains('yangshipin.cn')) return HubPlatform.yangshipin;
   if (LinkResolver.classify(url) == LinkKind.feed) return HubPlatform.rss;
   return HubPlatform.other;
 }
@@ -115,7 +137,12 @@ HubPlatform classifyHubUrl(String url) {
 /// True when the collected link can resolve/play inside Earstash.
 bool hubInAppPlayable(String url) {
   final p = classifyHubUrl(url);
-  if (p == HubPlatform.spotify || p == HubPlatform.fanqie) return false;
+  if (p == HubPlatform.spotify ||
+      p == HubPlatform.fanqie ||
+      p == HubPlatform.yunting ||
+      p == HubPlatform.yangshipin) {
+    return false;
+  }
   final k = LinkResolver.classify(url);
   return k != LinkKind.closed && k != LinkKind.unsupported;
 }

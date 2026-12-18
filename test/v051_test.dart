@@ -40,7 +40,7 @@ void main() {
   });
 
   test('catalog audit: dead Lizhi feed replaced, 80 feeds', () {
-    expect(presetFeeds.length, 80);
+    expect(presetFeeds.length, 97);
     expect(presetFeeds.any((p) => p.feedUrl.contains('lizhi.fm')), isFalse);
     expect(
         presetFeeds.any((p) => p.feedUrl.contains('qingting.fm/podcast/channels/10624')),

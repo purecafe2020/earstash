@@ -47,6 +47,8 @@ void main() {
       'Spotify',
       'Apple Podcast',
       '喜马拉雅',
+      '云听',
+      '央视频',
       '番茄',
     ]);
     expect(

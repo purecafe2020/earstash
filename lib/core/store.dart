@@ -27,6 +27,7 @@ class Store extends ChangeNotifier {
   int lastUpdateCheckMs = 0;
   List<String> interests = []; // preferred categoryKeys (onboarding)
   bool interestsChosen = false;
+  bool autoContinueFeatured = true; // queue end -> 精选 continue
   // Cached subtitle lines (incl. translations) per track id, newest last.
   Map<String, List<SubtitleLine>> subtitleCache = {};
 
@@ -82,6 +83,7 @@ class Store extends ChangeNotifier {
             .map((e) => '$e')
             .toList();
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
+        autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -120,6 +122,7 @@ class Store extends ChangeNotifier {
       'lastUpdateCheckMs': lastUpdateCheckMs,
       'interests': interests,
       'interestsChosen': interestsChosen,
+      'autoContinueFeatured': autoContinueFeatured,
       'subtitleCache': subtitleCache.map(
         (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),
       ),

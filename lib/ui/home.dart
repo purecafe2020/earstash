@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/ai.dart';
 import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
@@ -57,6 +59,17 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: const Text('Earstash'),
         actions: [
+          // Visible on home (not buried in Settings) so overseas
+          // users can switch immediately: 中文 <-> English.
+          TextButton.icon(
+            icon: const Icon(Icons.language, size: 20),
+            label: Text(store.language == 'zh' ? 'EN' : '中文'),
+            onPressed: () {
+              store.language = store.language == 'zh' ? 'en' : 'zh';
+              L.lang = store.language;
+              store.save();
+            },
+          ),
           IconButton(
             icon: Icon(
               dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
@@ -1153,6 +1166,16 @@ class _SettingsTab extends StatelessWidget {
             store.save();
           },
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(L.t('auto_continue')),
+          subtitle: Text(L.t('auto_continue_sub')),
+          value: store.autoContinueFeatured,
+          onChanged: (v) {
+            store.autoContinueFeatured = v;
+            store.save();
+          },
+        ),
         const SizedBox(height: 16),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1252,6 +1275,7 @@ class _AiSettings extends StatefulWidget {
 }
 
 class _AiSettingsState extends State<_AiSettings> {
+  AiProviderPreset? _preset;
   late final _endpoint = TextEditingController(text: store.ai.endpoint);
   late final _key = TextEditingController(text: store.ai.apiKey);
   late final _whisper = TextEditingController(text: store.ai.whisperModel);
@@ -1298,6 +1322,36 @@ class _AiSettingsState extends State<_AiSettings> {
           subtitle: Text(
             store.ai.configured ? store.ai.base : L.t('ai_not_configured'),
           ),
+        ),
+        _fieldLabel(L.t('ai_free_presets')),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final preset in aiProviderPresets)
+            ActionChip(
+              label: Text(preset.name(L.isZh)),
+              onPressed: () => setState(() {
+                preset.applyTo(store.ai);
+                _endpoint.text = store.ai.endpoint;
+                _whisper.text = store.ai.whisperModel;
+                _chat.text = store.ai.chatModel;
+                _preset = preset;
+              }),
+            ),
+        ]),
+        if (_preset != null) ...[
+          const SizedBox(height: 6),
+          Text(_preset!.note(L.isZh),
+              style: Theme.of(context).textTheme.bodySmall),
+          TextButton.icon(
+            icon: const Icon(Icons.open_in_browser_outlined, size: 18),
+            label: Text(L.t('ai_get_key')),
+            onPressed: () => launchUrl(Uri.parse(_preset!.signupUrl),
+                mode: LaunchMode.externalApplication),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(L.t('ai_free_note'),
+              style: Theme.of(context).textTheme.bodySmall),
         ),
         _fieldLabel(L.t('ai_endpoint')),
         TextField(controller: _endpoint, keyboardType: TextInputType.url),

@@ -73,7 +73,7 @@ void main() {
   });
 
   test('catalog grew with verified playable sources incl kids', () {
-    expect(presetFeeds.length, 80);
+    expect(presetFeeds.length, 97);
     expect(catalogCategories.containsKey('kids'), isTrue);
     expect(filterCatalog(categoryKey: 'kids').length, greaterThanOrEqualTo(2));
     expect(presetFeeds.any((p) => p.feedUrl.contains('78633443')), isTrue);

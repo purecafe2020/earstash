@@ -18,7 +18,7 @@ void main() {
       ];
 
   PlayerController player({Set<String> failIds = const {}}) =>
-      PlayerController(Store(), trackStarter: (t) async {
+      PlayerController(Store()..autoContinueFeatured = false, trackStarter: (t) async {
         if (failIds.contains(t.id)) throw StateError('boom');
       });
 

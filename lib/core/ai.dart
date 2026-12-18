@@ -42,6 +42,83 @@ class AiConfig {
       );
 }
 
+/// One-tap free-provider templates. No secret is hardcoded (a key
+/// in a distributed app is public and shared-quota abuse would
+/// kill it for everyone): a preset fills endpoint + models, the
+/// user registers and pastes their OWN free key. Free tiers change;
+/// quota wording says "以官网为准 / per provider".
+class AiProviderPreset {
+  const AiProviderPreset({
+    required this.id,
+    required this.nameZh,
+    required this.nameEn,
+    required this.endpoint,
+    required this.whisperModel, // '' = chat-only provider
+    required this.chatModel,
+    required this.signupUrl,
+    required this.noteZh,
+    required this.noteEn,
+  });
+  final String id, nameZh, nameEn, endpoint, whisperModel, chatModel;
+  final String signupUrl, noteZh, noteEn;
+  String name(bool zh) => zh ? nameZh : nameEn;
+  String note(bool zh) => zh ? noteZh : noteEn;
+
+  /// Fill endpoint/models, keep the user's key + target language.
+  void applyTo(AiConfig cfg) {
+    cfg.endpoint = endpoint;
+    if (whisperModel.isNotEmpty) cfg.whisperModel = whisperModel;
+    cfg.chatModel = chatModel;
+  }
+}
+
+const aiProviderPresets = <AiProviderPreset>[
+  AiProviderPreset(
+    id: 'siliconflow',
+    nameZh: '硅基流动（国内免费）',
+    nameEn: 'SiliconFlow (free, CN)',
+    endpoint: 'https://api.siliconflow.cn/v1',
+    whisperModel: 'FunAudioLLM/SenseVoiceSmall',
+    chatModel: 'Qwen/Qwen2.5-7B-Instruct',
+    signupUrl: 'https://cloud.siliconflow.cn/account/ak',
+    noteZh: '国内直连；小模型免费（需实名），额度以官网为准',
+    noteEn: 'Direct in China; small models free (real-name check)',
+  ),
+  AiProviderPreset(
+    id: 'groq',
+    nameZh: 'Groq（海外免费）',
+    nameEn: 'Groq (free)',
+    endpoint: 'https://api.groq.com/openai/v1',
+    whisperModel: 'whisper-large-v3-turbo',
+    chatModel: 'openai/gpt-oss-120b',
+    signupUrl: 'https://console.groq.com/keys',
+    noteZh: '转录额度大；大陆需海外网络',
+    noteEn: 'Generous transcription quota; no card needed',
+  ),
+  AiProviderPreset(
+    id: 'gemini',
+    nameZh: 'Gemini（海外免费·仅翻译/对话）',
+    nameEn: 'Gemini (free, chat only)',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    whisperModel: '',
+    chatModel: 'gemini-3.5-flash-lite',
+    signupUrl: 'https://aistudio.google.com/apikey',
+    noteZh: '仅聊天/翻译；大陆/港澳不可用',
+    noteEn: 'Chat/translation only; region restrictions apply',
+  ),
+  AiProviderPreset(
+    id: 'openrouter',
+    nameZh: 'OpenRouter（免费模型·仅翻译/对话）',
+    nameEn: 'OpenRouter (free models, chat only)',
+    endpoint: 'https://openrouter.ai/api/v1',
+    whisperModel: '',
+    chatModel: 'openrouter/free',
+    signupUrl: 'https://openrouter.ai/settings/keys',
+    noteZh: '免费模型约 50 次/天，以官网为准',
+    noteEn: 'Free models ~50 req/day, per provider',
+  ),
+];
+
 class Ai {
   /// Most Whisper-compatible APIs cap uploads at 25 MB. We refuse
   /// honestly instead of silently truncating the episode.
@@ -128,7 +205,11 @@ class Ai {
     void Function(int done, int total)? onProgress,
   }) async {
     if (!cfg.configured) {
-      throw Exception('AI not configured (Settings → AI subtitles)');
+      // Zero-config default: MyMemory anonymous translation
+      // (no key, per-IP quota). Transcription/dialogue have no
+      // legitimate no-key cloud option and stay BYO-key.
+      return translateFree(lines,
+          targetLang: cfg.targetLang, onProgress: onProgress);
     }
     const batch = 40;
     var done = 0;
@@ -175,6 +256,68 @@ class Ai {
         }
       }
       onProgress?.call(i + slice.length, lines.length);
+    }
+    return done;
+  }
+
+  /// MyMemory anonymous translation: no key, ~5000 chars/day/IP,
+  /// q capped at 500 bytes so lines batch under ~450 bytes.
+  /// HTTP stays 200 on quota errors: check responseStatus.
+  static Future<int> translateFree(
+    List<SubtitleLine> lines, {
+    required String targetLang,
+    void Function(int done, int total)? onProgress,
+    Future<String> Function(Uri)? fetcher,
+  }) async {
+    final target = targetLang == 'zh' ? 'zh-CN' : targetLang;
+    var done = 0;
+    var i = 0;
+    while (i < lines.length) {
+      final batch = <SubtitleLine>[];
+      var bytes = 0;
+      while (i + batch.length < lines.length) {
+        final line = lines[i + batch.length];
+        final b = utf8.encode(line.text).length + 1;
+        if (batch.isNotEmpty && bytes + b > 450) break;
+        batch.add(line);
+        bytes += b;
+        if (bytes > 450) break;
+      }
+      final text = batch.map((e) => e.text).join('\n');
+      final source =
+          RegExp(r'[\u4e00-\u9fff]').hasMatch(text) ? 'zh-CN' : 'en';
+      if (source == target) {
+        for (final l in batch) {
+          l.translation = l.text;
+          done++;
+        }
+      } else {
+        final uri = Uri.https('api.mymemory.translated.net', '/get',
+            {'q': text, 'langpair': '$source|$target'});
+        final body = fetcher != null
+            ? await fetcher(uri)
+            : (await http.get(uri).timeout(const Duration(seconds: 20))).body;
+        final j = jsonDecode(body) as Map<String, dynamic>;
+        final status = '${j['responseStatus']}';
+        if (status != '200' || j['quotaFinished'] == true) {
+          throw Exception(
+              'Free translation quota reached today; configure your own free key in Settings.');
+        }
+        final translated =
+            ((j['responseData'] as Map?)?['translatedText'] as String?) ?? '';
+        final parts = translated.split('\n');
+        if (parts.length == batch.length) {
+          for (var k = 0; k < batch.length; k++) {
+            batch[k].translation = parts[k].trim();
+            done++;
+          }
+        } else if (batch.length == 1 && translated.isNotEmpty) {
+          batch.first.translation = translated.trim();
+          done++;
+        }
+      }
+      i += batch.length;
+      onProgress?.call(i, lines.length);
     }
     return done;
   }
