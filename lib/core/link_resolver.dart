@@ -881,7 +881,7 @@ class LinkResolver {
     var visitorRefreshed = false;
     for (var i = 0; i < _ytClients.length; i++) {
       if (DateTime.now().difference(started) >
-          const Duration(seconds: 40)) {
+          const Duration(seconds: 30)) {
         failures.add('deadline');
         break;
       }
@@ -950,7 +950,7 @@ class LinkResolver {
             'racyCheckOk': true,
           }),
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) {
       throw Exception('HTTP ${res.statusCode}');
     }

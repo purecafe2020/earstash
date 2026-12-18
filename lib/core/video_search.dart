@@ -135,24 +135,63 @@ class VideoSearch {
 
   static List<VideoResult> parseYoutube(dynamic node) {
     final out = <VideoResult>[];
+    String runs(dynamic x) => ((x as Map?)?['runs'] as List? ?? [])
+        .map((r) => (r as Map)['text'] ?? '')
+        .join();
     void walk(dynamic n) {
       if (n is Map) {
-        final vr = n['videoRenderer'];
+        // Classic renderer.
+        final vr = n['videoRenderer'] ?? n['compactVideoRenderer'];
         if (vr is Map && vr['videoId'] is String) {
-          String runs(dynamic x) => ((x as Map?)?['runs'] as List? ?? [])
-              .map((r) => (r as Map)['text'] ?? '')
-              .join();
           final thumbs =
               ((vr['thumbnail'] as Map?)?['thumbnails'] as List? ?? []);
           out.add(VideoResult(
             title: runs(vr['title']),
-            author: runs(vr['ownerText']),
+            author: runs(vr['ownerText'] ?? vr['shortBylineText']),
             duration:
                 ((vr['lengthText'] as Map?)?['simpleText'] ?? '') as String,
             cover: thumbs.isEmpty
                 ? null
                 : (thumbs.last as Map)['url'] as String?,
             url: 'https://www.youtube.com/watch?v=${vr['videoId']}',
+            platform: 'YouTube',
+          ));
+          return;
+        }
+        // Newer lockup renderer (rolled out per-egress; without
+        // this a search page parses to zero results = "broken").
+        final lk = n['lockupViewModel'];
+        if (lk is Map && lk['contentId'] is String &&
+            (lk['contentType'] == null ||
+                '${lk['contentType']}'.contains('VIDEO'))) {
+          final meta = (lk['metadata'] as Map?)?['lockupMetadataViewModel']
+              as Map?;
+          final title =
+              ((meta?['title'] as Map?)?['content'] ?? '') as String;
+          final rows = (((meta?['metadata'] as Map?)?['contentMetadataViewModel']
+                  as Map?)?['metadataRows'] as List?) ??
+              [];
+          var author = '';
+          if (rows.isNotEmpty) {
+            final parts =
+                ((rows.first as Map)['metadataParts'] as List?) ?? [];
+            if (parts.isNotEmpty) {
+              author =
+                  (((parts.first as Map)['text'] as Map?)?['content'] ?? '')
+                      as String;
+            }
+          }
+          final sources = ((((lk['contentImage'] as Map?)?['thumbnailViewModel']
+                      as Map?)?['image'] as Map?)?['sources'] as List?) ??
+              [];
+          out.add(VideoResult(
+            title: title,
+            author: author,
+            duration: '',
+            cover: sources.isEmpty
+                ? null
+                : (sources.last as Map)['url'] as String?,
+            url: 'https://www.youtube.com/watch?v=${lk['contentId']}',
             platform: 'YouTube',
           ));
           return;
@@ -189,32 +228,80 @@ class VideoSearch {
     return found;
   }
 
+  // Guest visitorData, same lesson as the player resolver:
+  // without it a flagged egress gets bot-checked/empty search
+  // while playback (which sends it) still works.
+  static String? _ytVisitorData;
+  static DateTime? _ytVisitorAt;
+
+  static Future<String?> _ensureYtVisitorData({bool force = false}) async {
+    final at = _ytVisitorAt;
+    if (!force &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 30)) {
+      return _ytVisitorData;
+    }
+    try {
+      final res = await http
+          .get(Uri.parse('https://www.youtube.com/'),
+              headers: {'User-Agent': _ua})
+          .timeout(const Duration(seconds: 8));
+      final m = RegExp(r'"visitorData"\s*:\s*"([^"]+)"')
+          .firstMatch(utf8.decode(res.bodyBytes, allowMalformed: true));
+      final raw = m?.group(1);
+      _ytVisitorData = raw == null
+          ? null
+          : (jsonDecode('"$raw"') as String? ?? raw);
+    } catch (_) {
+      _ytVisitorData = null;
+    }
+    _ytVisitorAt = DateTime.now();
+    return _ytVisitorData;
+  }
+
   static Future<({List<VideoResult> results, String? next})> youtubePage(
       String q,
       {String? continuation}) async {
-    final res = await http
-        .post(
-          Uri.parse(
-              'https://www.youtube.com/youtubei/v1/search?prettyPrint=false'),
-          headers: {'Content-Type': 'application/json', 'User-Agent': _ua},
-          body: jsonEncode({
-            'context': {
-              'client': {
-                'clientName': 'WEB',
-                'clientVersion': '2.20241201.00.00',
-                'hl': 'en',
-              }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final vd = await _ensureYtVisitorData(force: attempt > 0);
+      final res = await http
+          .post(
+            Uri.parse(
+                'https://www.youtube.com/youtubei/v1/search?prettyPrint=false'),
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': _ua,
+              'X-Goog-Visitor-Id': ?vd,
             },
-            'query': ?(continuation == null ? q : null),
-            'continuation': ?continuation,
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-    if (res.statusCode != 200) {
-      throw Exception('YouTube search HTTP ${res.statusCode}');
+            body: jsonEncode({
+              'context': {
+                'client': {
+                  'clientName': 'WEB',
+                  'clientVersion': '2.20261201.00.00',
+                  'hl': 'en',
+                  'visitorData': ?vd,
+                }
+              },
+              'query': ?(continuation == null ? q : null),
+              'continuation': ?continuation,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) {
+        // Bot-check/rate-limit: one retry with fresh visitorData.
+        if (attempt == 0 &&
+            (res.statusCode == 403 || res.statusCode == 429)) {
+          continue;
+        }
+        throw Exception('YouTube search HTTP ${res.statusCode}');
+      }
+      final json = jsonDecode(res.body);
+      final results = parseYoutube(json);
+      // Empty first page on a flagged egress: retry once fresh.
+      if (results.isEmpty && continuation == null && attempt == 0) continue;
+      return (results: results, next: youtubeContinuation(json));
     }
-    final json = jsonDecode(res.body);
-    return (results: parseYoutube(json), next: youtubeContinuation(json));
+    throw Exception('YouTube search HTTP 403');
   }
 
   static Future<List<VideoResult>> youtube(String q) async =>
