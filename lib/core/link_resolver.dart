@@ -580,6 +580,16 @@ class LinkResolver {
   // ciphered-only formats. Order matches ScreenBridge: VISIONOS first
   // (no cipher/PO token), then ANDROID, IOS, WEB_EMBEDDED.
   static const _ytClients = <_YtClient>[
+    // ANDROID first: 2026-12-18 live check VISIONOS/IOS returned
+    // LOGIN_REQUIRED (bot-check) while ANDROID returned direct
+    // audio URLs; others stay as fallbacks for other egresses.
+    _YtClient(
+      'ANDROID',
+      '3',
+      '20.10.38',
+      'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+      {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30},
+    ),
     _YtClient(
       'VISIONOS',
       '101',
@@ -591,13 +601,6 @@ class LinkResolver {
         'osName': 'visionOS',
         'osVersion': '26.5.23O471',
       },
-    ),
-    _YtClient(
-      'ANDROID',
-      '3',
-      '20.10.38',
-      'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
-      {'osName': 'Android', 'osVersion': '11', 'androidSdkVersion': 30},
     ),
     _YtClient(
       'IOS',
@@ -708,31 +711,36 @@ class LinkResolver {
         ? null
         : (Map<String, dynamic>.from(thumbs.last as Map)['url'] as String?);
     if (formats.isNotEmpty) {
-      // Parse-ok but play-fail: signed googlevideo URL can be
-      // unreachable on this egress. Probe 1KB; fail -> next client.
-      final probeUrl = formats.first['url'] as String;
-      try {
-        final probe = await http
-            .get(
-              Uri.parse(probeUrl),
-              headers: {'User-Agent': client.ua, 'Range': 'bytes=0-1023'},
-            )
-            .timeout(const Duration(seconds: 10));
-        if (probe.statusCode != 200 && probe.statusCode != 206) {
-          throw Exception(
-            'audio URL HTTP ${probe.statusCode} (network/proxy egress?)',
-          );
+      // Probe formats in preference order (mp4 first: Windows
+      // Media Foundation plays m4a, webm/opus often fails);
+      // one bad format must not sink the whole client.
+      Map<String, dynamic>? chosen;
+      Object? lastErr;
+      for (final f in formats.take(4)) {
+        try {
+          final probe = await http
+              .get(
+                Uri.parse(f['url'] as String),
+                headers: {'User-Agent': client.ua, 'Range': 'bytes=0-1023'},
+              )
+              .timeout(const Duration(seconds: 10));
+          if (probe.statusCode == 200 || probe.statusCode == 206) {
+            chosen = f;
+            break;
+          }
+          lastErr = 'audio URL HTTP ${probe.statusCode}';
+        } catch (e) {
+          lastErr = e;
         }
-      } on Exception {
-        rethrow;
-      } catch (e) {
-        throw Exception('audio URL unreachable: $e');
+      }
+      if (chosen == null) {
+        throw Exception('$lastErr (network/proxy egress?)');
       }
       return Track(
         id: 'yt:$id',
         title: (details['title'] as String?) ?? id,
         subtitle: (details['author'] as String?) ?? 'YouTube',
-        uri: formats.first['url'] as String,
+        uri: chosen['url'] as String,
         artwork: artwork,
         source: TrackSource.link,
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),

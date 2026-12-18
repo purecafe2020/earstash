@@ -6,7 +6,10 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
+import 'dart:io' show Platform;
+
 import 'dialogue.dart';
+import 'header_proxy.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'presets.dart';
@@ -616,6 +619,15 @@ class PlayerController extends ChangeNotifier {
           probe: _audioProbe,
         );
         playUri = resolved.uri;
+        // Windows backend drops headers: route signed CDNs
+        // through the loopback proxy first, direct as fallback.
+        if (Platform.isWindows &&
+            HeaderProxy.needsProxy(resolved.uri, resolved.headers)) {
+          candidates.add((
+            uri: await headerProxy.wrap(resolved.uri, resolved.headers),
+            headers: const <String, String>{},
+          ));
+        }
         candidates.add(resolved);
         final jt = PlaybackProbe.unwrapJt(rawUri);
         if (jt != null && jt != resolved.uri) {

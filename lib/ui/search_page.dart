@@ -27,6 +27,7 @@ class SearchPage extends StatefulWidget {
   const SearchPage({
     super.key,
     required this.initialQuery,
+    this.initialSource = DiscoverSource.all,
     this.podcastFetcher,
     this.bilibiliFetcher,
     this.youtubeFetcher,
@@ -34,6 +35,7 @@ class SearchPage extends StatefulWidget {
     this.onVideoTap,
   });
   final String initialQuery;
+  final DiscoverSource initialSource;
   final PodcastFetcher? podcastFetcher;
   final VideoFetcher? bilibiliFetcher;
   final VideoFetcher? youtubeFetcher;
@@ -56,7 +58,11 @@ class _SearchPageState extends State<SearchPage> {
   List<VideoResult> _bili = const [];
   List<VideoResult> _yt = const [];
   String? _busyVideo;
-  DiscoverSource _source = DiscoverSource.all;
+  late DiscoverSource _source = widget.initialSource;
+  int _biliPage = 1;
+  bool _biliHasMore = false;
+  String? _ytNext;
+  bool _loadingMore = false;
   bool _biliBusy = false;
   bool _ytBusy = false;
   String? _biliError;
@@ -67,7 +73,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    _search();
+    _search(source: widget.initialSource);
   }
 
   @override
@@ -106,8 +112,19 @@ class _SearchPageState extends State<SearchPage> {
 
     Future<void> bili() async {
       try {
-        final v = await (widget.bilibiliFetcher ?? VideoSearch.bilibili)(q);
-        if (live()) setState(() => _bili = v);
+        if (widget.bilibiliFetcher != null) {
+          final v = await widget.bilibiliFetcher!(q);
+          if (live()) setState(() => _bili = v);
+        } else {
+          final r = await VideoSearch.bilibiliPage(q, 1);
+          if (live()) {
+            setState(() {
+              _bili = r.results;
+              _biliPage = 1;
+              _biliHasMore = r.hasMore;
+            });
+          }
+        }
       } catch (e) {
         if (live()) setState(() => _biliError = '$e');
       } finally {
@@ -117,8 +134,18 @@ class _SearchPageState extends State<SearchPage> {
 
     Future<void> yt() async {
       try {
-        final v = await (widget.youtubeFetcher ?? VideoSearch.youtube)(q);
-        if (live()) setState(() => _yt = v);
+        if (widget.youtubeFetcher != null) {
+          final v = await widget.youtubeFetcher!(q);
+          if (live()) setState(() => _yt = v);
+        } else {
+          final r = await VideoSearch.youtubePage(q);
+          if (live()) {
+            setState(() {
+              _yt = r.results;
+              _ytNext = r.next;
+            });
+          }
+        }
       } catch (e) {
         if (live()) setState(() => _ytError = '$e');
       } finally {
@@ -154,6 +181,39 @@ class _SearchPageState extends State<SearchPage> {
       }());
     }
     await Future.wait(jobs);
+  }
+
+  Future<void> _loadMore(DiscoverSource source) async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      if (source == DiscoverSource.bilibili && _biliHasMore) {
+        final r = await VideoSearch.bilibiliPage(
+            _ctrl.text.trim(), _biliPage + 1);
+        if (mounted) {
+          setState(() {
+            final seen = {for (final v in _bili) v.url};
+            _bili = [..._bili, ...r.results.where((v) => seen.add(v.url))];
+            _biliPage++;
+            _biliHasMore = r.hasMore;
+          });
+        }
+      } else if (source == DiscoverSource.youtube && _ytNext != null) {
+        final r = await VideoSearch.youtubePage(_ctrl.text.trim(),
+            continuation: _ytNext);
+        if (mounted) {
+          setState(() {
+            final seen = {for (final v in _yt) v.url};
+            _yt = [..._yt, ...r.results.where((v) => seen.add(v.url))];
+            _ytNext = r.next;
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) snack(context, L.t('discover_video_failed'));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   Future<void> _open(String feedUrl) async {
@@ -223,7 +283,7 @@ class _SearchPageState extends State<SearchPage> {
       ]);
       if (!busy && error == null) {
         sections.addAll([
-              for (final v in vids.take(10))
+              for (final v in vids)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: v.cover == null
@@ -310,6 +370,19 @@ class _SearchPageState extends State<SearchPage> {
                 ),
             
         ]);
+        final hasMore = source == DiscoverSource.bilibili
+            ? _biliHasMore
+            : _ytNext != null;
+        if (hasMore && vids.isNotEmpty) {
+          sections.add(Center(
+            child: OutlinedButton(
+              onPressed: _loadingMore ? null : () => _loadMore(source),
+              child: Text(_loadingMore
+                  ? '…'
+                  : '${L.t('load_more')} (${vids.length})'),
+            ),
+          ));
+        }
       }
     }
     return sections;

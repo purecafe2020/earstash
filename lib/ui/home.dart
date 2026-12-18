@@ -12,6 +12,7 @@ import '../core/link_resolver.dart';
 import '../core/models.dart';
 import '../core/export.dart';
 import '../core/feed_labels.dart';
+import '../core/discovery.dart';
 import '../core/home_layout.dart';
 import '../core/podcast_search.dart';
 import '../core/presets.dart';
@@ -209,6 +210,12 @@ class _HomeTab extends StatefulWidget {
 class _HomeTabState extends State<_HomeTab> {
   final _ctrl = TextEditingController();
   bool _busy = false;
+  // Home search source tabs: Bilibili (fullest Chinese) default
+  // in zh, YouTube in en, 想听 = podcast/RSS/link route.
+  DiscoverSource? _src; // null = 想听
+  bool _srcTouched = false;
+  DiscoverSource? get _effectiveSrc =>
+      _srcTouched ? _src : (L.isZh ? DiscoverSource.bilibili : DiscoverSource.youtube);
 
   @override
   void initState() {
@@ -228,7 +235,10 @@ class _HomeTabState extends State<_HomeTab> {
     if (looksLikeSearchPhrase(input)) {
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => SearchPage(initialQuery: input)),
+        MaterialPageRoute(
+            builder: (_) => SearchPage(
+                initialQuery: input,
+                initialSource: _effectiveSrc ?? DiscoverSource.all)),
       );
       return;
     }
@@ -635,6 +645,38 @@ class _HomeTabState extends State<_HomeTab> {
         Text(_greeting(), style: Theme.of(context).textTheme.headlineSmall),
         Text(L.t('greet_sub'), style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
+        SegmentedButton<DiscoverSource?>(
+          segments: [
+            ButtonSegment(
+                value: DiscoverSource.bilibili, label: Text(L.t('tab_bili'))),
+            ButtonSegment(
+                value: DiscoverSource.youtube, label: Text(L.t('tab_yt'))),
+            ButtonSegment(value: null, label: Text(L.t('go'))),
+          ],
+          selected: {_effectiveSrc},
+          onSelectionChanged: (v) => setState(() {
+            _src = v.first;
+            _srcTouched = true;
+          }),
+        ),
+        const SizedBox(height: 10),
+        if (_effectiveSrc != null) ...[
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final q in (_effectiveSrc == DiscoverSource.bilibili
+                ? bilibiliCategories
+                : youtubeCategories))
+              ActionChip(
+                label: Text(q),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => SearchPage(
+                          initialQuery: q, initialSource: _effectiveSrc!)),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 10),
+        ],
         // Compact listen/search row (prototype pill).
         Row(
           children: [
@@ -642,7 +684,11 @@ class _HomeTabState extends State<_HomeTab> {
               child: TextField(
                 controller: _ctrl,
                 decoration: InputDecoration(
-                  hintText: L.t('paste_hint'),
+                  hintText: _effectiveSrc == DiscoverSource.bilibili
+                      ? L.t('hint_bili')
+                      : _effectiveSrc == DiscoverSource.youtube
+                          ? L.t('hint_yt')
+                          : L.t('hint_want'),
                   isDense: true,
                   suffixIcon: _ctrl.text.isEmpty
                       ? null
@@ -673,7 +719,13 @@ class _HomeTabState extends State<_HomeTab> {
                 ),
               ),
               onPressed: _busy ? null : _go,
-              child: Text(_busy ? '…' : L.t('go')),
+              child: Text(_busy
+                  ? '…'
+                  : _effectiveSrc == DiscoverSource.bilibili
+                      ? L.t('tab_bili')
+                      : _effectiveSrc == DiscoverSource.youtube
+                          ? L.t('tab_yt')
+                          : L.t('go')),
             ),
           ],
         ),
