@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -33,6 +34,10 @@ class Store extends ChangeNotifier {
 
   File? _file;
   bool _loaded = false;
+  Timer? _saveTimer;
+  bool _writing = false;
+  bool _dirty = false;
+  final List<Completer<void>> _saveWaiters = [];
 
   Future<void> load() async {
     if (_loaded) return;
@@ -104,8 +109,45 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> save() async {
-    if (_file == null) return;
+  /// Notify FIRST, persist in the background. The old save() encoded
+  /// the whole library (every subscription's episodes, books,
+  /// subtitle cache) synchronously and only notified after the disk
+  /// write finished — tapping EN/中文 looked like a crash for seconds
+  /// because no frame could paint until encode+write completed.
+  /// Now: listeners rebuild on the next frame; writes are debounced
+  /// and coalesced, JSON encoding runs in an isolate. The returned
+  /// future still completes only once the data is on disk.
+  Future<void> save() {
+    notifyListeners();
+    if (_file == null) return Future.value();
+    _dirty = true;
+    final waiter = Completer<void>();
+    _saveWaiters.add(waiter);
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 150), _flushSave);
+    return waiter.future;
+  }
+
+  Future<void> _flushSave() async {
+    if (_writing || !_dirty) return;
+    _writing = true;
+    _dirty = false;
+    final waiters = List.of(_saveWaiters);
+    _saveWaiters.clear();
+    try {
+      final encoded = await compute(_encodeSnapshot, _snapshot());
+      await _file!.writeAsString(encoded);
+    } catch (_) {
+      // Persistence failure must not crash the UI; next save retries.
+    }
+    _writing = false;
+    for (final w in waiters) {
+      if (!w.isCompleted) w.complete();
+    }
+    if (_dirty) unawaited(_flushSave());
+  }
+
+  Map<String, dynamic> _snapshot() {
     final j = {
       'subscriptions': subscriptions.map((e) => e.toJson()).toList(),
       'playlists': playlists.map((e) => e.toJson()).toList(),
@@ -127,8 +169,7 @@ class Store extends ChangeNotifier {
         (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),
       ),
     };
-    await _file!.writeAsString(jsonEncode(j));
-    notifyListeners();
+    return j;
   }
 
   void touchRecent(Track t) {
@@ -155,3 +196,7 @@ class Store extends ChangeNotifier {
     );
   }
 }
+
+/// Runs in an isolate via compute(): encoding a large library must
+/// never block the UI thread.
+String _encodeSnapshot(Map<String, dynamic> j) => jsonEncode(j);

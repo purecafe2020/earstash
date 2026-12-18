@@ -65,8 +65,12 @@ class _HomeShellState extends State<HomeShell> {
             icon: const Icon(Icons.language, size: 20),
             label: Text(store.language == 'zh' ? 'EN' : '中文'),
             onPressed: () {
-              store.language = store.language == 'zh' ? 'en' : 'zh';
-              L.lang = store.language;
+              // Same-frame feedback: flip label + language now,
+              // persistence happens in the background (Store.save).
+              setState(() {
+                store.language = store.language == 'zh' ? 'en' : 'zh';
+                L.lang = store.language;
+              });
               store.save();
             },
           ),
