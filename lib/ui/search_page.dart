@@ -17,9 +17,28 @@ import 'share_actions.dart';
 /// Discovery: online podcast search (Apple public catalog) +
 /// curated platform picks + how to find/configure sources.
 /// Parsing stays for links; discovery is no longer parse-only.
+enum DiscoverSource { all, bilibili, youtube }
+
+typedef PodcastFetcher = Future<List<PodcastSearchResult>> Function(String q);
+typedef VideoFetcher = Future<List<VideoResult>> Function(String q);
+typedef BookFetcher = Future<List<OpenBook>> Function(String q);
+
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.initialQuery});
+  const SearchPage({
+    super.key,
+    required this.initialQuery,
+    this.podcastFetcher,
+    this.bilibiliFetcher,
+    this.youtubeFetcher,
+    this.bookFetcher,
+    this.onVideoTap,
+  });
   final String initialQuery;
+  final PodcastFetcher? podcastFetcher;
+  final VideoFetcher? bilibiliFetcher;
+  final VideoFetcher? youtubeFetcher;
+  final BookFetcher? bookFetcher;
+  final Future<void> Function(VideoResult v)? onVideoTap;
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -37,6 +56,13 @@ class _SearchPageState extends State<SearchPage> {
   List<VideoResult> _bili = const [];
   List<VideoResult> _yt = const [];
   String? _busyVideo;
+  DiscoverSource _source = DiscoverSource.all;
+  bool _biliBusy = false;
+  bool _ytBusy = false;
+  String? _biliError;
+  String? _ytError;
+  bool _searched = false;
+  int _gen = 0; // drops stale async results after a newer search
 
   @override
   void initState() {
@@ -50,40 +76,84 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  Future<void> _search() async {
+  Future<void> _search({DiscoverSource source = DiscoverSource.all}) async {
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
+    final gen = ++_gen;
+    bool live() => mounted && gen == _gen;
     setState(() {
-      _busy = true;
+      _source = source;
+      _searched = true;
       _error = null;
+      _biliError = null;
+      _ytError = null;
       _shown = PodcastSearch.pageSize;
-    });
-    try {
-      final r = await PodcastSearch.search(q, zh: L.isZh);
-      if (mounted) setState(() => _results = r);
-      // Open library in parallel; failure never blocks podcasts.
-      // Bilibili (Chinese) + YouTube (English) in-app results.
-      VideoSearch.bilibili(q).then((v) {
-        if (mounted) setState(() => _bili = v);
-      }).catchError((_) {
-        if (mounted) setState(() => _bili = const []);
-      });
-      VideoSearch.youtube(q).then((v) {
-        if (mounted) setState(() => _yt = v);
-      }).catchError((_) {
-        if (mounted) setState(() => _yt = const []);
-      });
-      try {
-        final b = await OpenLibrary.search(q);
-        if (mounted) setState(() => _books = b);
-      } catch (_) {
-        if (mounted) setState(() => _books = const []);
+      // Dedicated platform chips must never show another
+      // platform's (Apple) results underneath.
+      if (source != DiscoverSource.all) {
+        _results = const [];
+        _books = const [];
+        _busy = false;
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      if (source == DiscoverSource.bilibili) _yt = const [];
+      if (source == DiscoverSource.youtube) _bili = const [];
+      _biliBusy = source != DiscoverSource.youtube;
+      _ytBusy = source != DiscoverSource.bilibili;
+      if (_biliBusy) _bili = const [];
+      if (_ytBusy) _yt = const [];
+      _busy = source == DiscoverSource.all;
+    });
+
+    Future<void> bili() async {
+      try {
+        final v = await (widget.bilibiliFetcher ?? VideoSearch.bilibili)(q);
+        if (live()) setState(() => _bili = v);
+      } catch (e) {
+        if (live()) setState(() => _biliError = '$e');
+      } finally {
+        if (live()) setState(() => _biliBusy = false);
+      }
     }
+
+    Future<void> yt() async {
+      try {
+        final v = await (widget.youtubeFetcher ?? VideoSearch.youtube)(q);
+        if (live()) setState(() => _yt = v);
+      } catch (e) {
+        if (live()) setState(() => _ytError = '$e');
+      } finally {
+        if (live()) setState(() => _ytBusy = false);
+      }
+    }
+
+    // All sources run in parallel: Bilibili/YouTube no longer
+    // wait for the Apple catalog search to finish first.
+    final jobs = <Future<void>>[
+      if (source != DiscoverSource.youtube) bili(),
+      if (source != DiscoverSource.bilibili) yt(),
+    ];
+    if (source == DiscoverSource.all) {
+      jobs.add(() async {
+        try {
+          final r = await (widget.podcastFetcher ??
+              ((q) => PodcastSearch.search(q, zh: L.isZh)))(q);
+          if (live()) setState(() => _results = r);
+        } catch (e) {
+          if (live()) setState(() => _error = '$e');
+        } finally {
+          if (live()) setState(() => _busy = false);
+        }
+      }());
+      jobs.add(() async {
+        try {
+          final b = await (widget.bookFetcher ?? OpenLibrary.search)(q);
+          if (live()) setState(() => _books = b);
+        } catch (_) {
+          if (live()) setState(() => _books = const []);
+        }
+      }());
+    }
+    await Future.wait(jobs);
   }
 
   Future<void> _open(String feedUrl) async {
@@ -116,6 +186,134 @@ class _SearchPageState extends State<SearchPage> {
       ],
     ),
   );
+
+  List<Widget> _videoSections(BuildContext context) {
+    final sections = <Widget>[];
+    for (final (source, label, vids, busy, error) in [
+      (DiscoverSource.bilibili, L.t('discover_bili'), _bili, _biliBusy,
+          _biliError),
+      (DiscoverSource.youtube, L.t('discover_yt'), _yt, _ytBusy, _ytError),
+    ]) {
+      if (_source != DiscoverSource.all && _source != source) continue;
+      if (!_searched) continue;
+      sections.addAll([
+        const SizedBox(height: 20),
+        Text(label, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        if (busy)
+          Row(children: [
+            const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 10),
+            Expanded(child: Text(L.t('discover_video_loading'))),
+          ])
+        else if (error != null)
+          Row(children: [
+            Expanded(child: Text(L.t('discover_video_failed'))),
+            TextButton(
+              onPressed: () => _search(source: source),
+              child: Text(L.t('retry')),
+            ),
+          ])
+        else if (vids.isEmpty)
+          Text(L.t('discover_video_empty'),
+              style: Theme.of(context).textTheme.bodySmall),
+      ]);
+      if (!busy && error == null) {
+        sections.addAll([
+              for (final v in vids.take(10))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: v.cover == null
+                      ? const Icon(Icons.play_circle_outline, size: 40)
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(v.cover!,
+                              width: 64,
+                              height: 40,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Icon(
+                                  Icons.play_circle_outline, size: 40)),
+                        ),
+                  title: Text(v.title,
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                      '${v.platform} · ${v.author}${v.duration.isEmpty ? '' : ' · ${v.duration}'}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: _busyVideo == v.url
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            tooltip: L.t('hub_collect'),
+                            onPressed: () async {
+                              store.collections
+                                  .removeWhere((e) => e.url == v.url);
+                              store.collections.insert(
+                                  0,
+                                  CollectionItem(
+                                      id: 'col:${v.url}',
+                                      title: v.title,
+                                      url: v.url,
+                                      platform: classifyHubUrl(v.url),
+                                      addedAt: DateTime.now()));
+                              await store.save();
+                              if (context.mounted) snack(context, L.t('hub_added'));
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.playlist_add),
+                            tooltip: L.t('add_to_playlist'),
+                            onPressed: () async {
+                              try {
+                                final t = await LinkResolver.resolve(v.url);
+                                if (context.mounted) {
+                                  await addTracksToPlaylist(context, [t]);
+                                }
+                              } catch (e) {
+                                if (context.mounted) snack(context, '$e');
+                              }
+                            },
+                          ),
+                        ]),
+                  onTap: _busyVideo == null
+                      ? () async {
+                          setState(() => _busyVideo = v.url);
+                          try {
+                            if (widget.onVideoTap != null) {
+                              await widget.onVideoTap!(v);
+                              return;
+                            }
+                            final t = await LinkResolver.resolve(v.url);
+                            final ok = await player.playTracks([t], 0);
+                            if (ok && context.mounted) {
+                              Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => const PlayerPage()));
+                            } else if (context.mounted) {
+                              snack(context,
+                                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
+                            }
+                          } catch (e) {
+                            if (context.mounted) snack(context, '$e');
+                          } finally {
+                            if (mounted) setState(() => _busyVideo = null);
+                          }
+                        }
+                      : null,
+                ),
+            
+        ]);
+      }
+    }
+    return sections;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -155,8 +353,8 @@ class _SearchPageState extends State<SearchPage> {
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: _busy ? null : _search,
-                child: Text(_busy ? '…' : L.t('discover')),
+                onPressed: (_busy || _biliBusy || _ytBusy) ? null : _search,
+                child: Text((_busy || _biliBusy || _ytBusy) ? '…' : L.t('discover')),
               ),
             ],
           ),
@@ -168,12 +366,10 @@ class _SearchPageState extends State<SearchPage> {
             for (final q in (L.isZh ? browseQueriesZh : browseQueriesEn))
               ActionChip(
                 label: Text(q),
-                onPressed: _busy
-                    ? null
-                    : () {
-                        _ctrl.text = q;
-                        _search();
-                      },
+                onPressed: () {
+                  _ctrl.text = q;
+                  _search();
+                },
               ),
           ]),
           const SizedBox(height: 16),
@@ -182,11 +378,13 @@ class _SearchPageState extends State<SearchPage> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final q in bilibiliCategories)
-              ActionChip(
+              ChoiceChip(
                 label: Text(q),
-                onPressed: () {
+                selected: _source == DiscoverSource.bilibili &&
+                    _ctrl.text.trim() == q,
+                onSelected: (_) {
                   _ctrl.text = q;
-                  _search();
+                  _search(source: DiscoverSource.bilibili);
                 },
               ),
           ]),
@@ -196,14 +394,18 @@ class _SearchPageState extends State<SearchPage> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final q in youtubeCategories)
-              ActionChip(
+              ChoiceChip(
                 label: Text(q),
-                onPressed: () {
+                selected: _source == DiscoverSource.youtube &&
+                    _ctrl.text.trim() == q,
+                onSelected: (_) {
                   _ctrl.text = q;
-                  _search();
+                  _search(source: DiscoverSource.youtube);
                 },
               ),
           ]),
+          ..._videoSections(context),
+          if (_source == DiscoverSource.all) ...[
           const SizedBox(height: 16),
           Text(
             L.t('platforms'),
@@ -310,95 +512,6 @@ class _SearchPageState extends State<SearchPage> {
                     '${L.t('load_more')} (${results.length - _shown})'),
               ),
             ),
-          for (final (label, vids) in [
-            (L.t('discover_bili'), _bili),
-            (L.t('discover_yt'), _yt),
-          ])
-            if (vids.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Text(label, style: Theme.of(context).textTheme.titleMedium),
-              for (final v in vids.take(10))
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: v.cover == null
-                      ? const Icon(Icons.play_circle_outline, size: 40)
-                      : ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(v.cover!,
-                              width: 64,
-                              height: 40,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => const Icon(
-                                  Icons.play_circle_outline, size: 40)),
-                        ),
-                  title: Text(v.title,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                      '${v.platform} · ${v.author}${v.duration.isEmpty ? '' : ' · ${v.duration}'}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: _busyVideo == v.url
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            icon: const Icon(Icons.bookmark_add_outlined),
-                            tooltip: L.t('hub_collect'),
-                            onPressed: () async {
-                              store.collections
-                                  .removeWhere((e) => e.url == v.url);
-                              store.collections.insert(
-                                  0,
-                                  CollectionItem(
-                                      id: 'col:${v.url}',
-                                      title: v.title,
-                                      url: v.url,
-                                      platform: classifyHubUrl(v.url),
-                                      addedAt: DateTime.now()));
-                              await store.save();
-                              if (context.mounted) snack(context, L.t('hub_added'));
-                            },
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.playlist_add),
-                            tooltip: L.t('add_to_playlist'),
-                            onPressed: () async {
-                              try {
-                                final t = await LinkResolver.resolve(v.url);
-                                if (context.mounted) {
-                                  await addTracksToPlaylist(context, [t]);
-                                }
-                              } catch (e) {
-                                if (context.mounted) snack(context, '$e');
-                              }
-                            },
-                          ),
-                        ]),
-                  onTap: _busyVideo == null
-                      ? () async {
-                          setState(() => _busyVideo = v.url);
-                          try {
-                            final t = await LinkResolver.resolve(v.url);
-                            final ok = await player.playTracks([t], 0);
-                            if (ok && context.mounted) {
-                              Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => const PlayerPage()));
-                            } else if (context.mounted) {
-                              snack(context,
-                                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
-                            }
-                          } catch (e) {
-                            if (context.mounted) snack(context, '$e');
-                          } finally {
-                            if (mounted) setState(() => _busyVideo = null);
-                          }
-                        }
-                      : null,
-                ),
-            ],
           if (_books.isNotEmpty) ...[
             const SizedBox(height: 20),
             Text(L.t('open_library'),
@@ -466,6 +579,7 @@ class _SearchPageState extends State<SearchPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _busyFeed == null ? () => _open(p.feedUrl) : null,
               ),
+          ],
           ],
         ],
       ),
