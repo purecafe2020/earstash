@@ -525,7 +525,10 @@ class PlayerController extends ChangeNotifier {
       if (s == ProcessingState.completed) _onCompleted();
     });
     _p.playingStream.listen((_) => notifyListeners());
-    _p.positionStream.listen((_) => notifyListeners());
+    _p.positionStream.listen((pos) {
+      notifyListeners();
+      _checkTrackEnd(pos);
+    });
     try {
       // No TTS engine on some Android devices: don't let it block.
       await _tts.setSpeechRate(0.5).timeout(const Duration(seconds: 5));
@@ -534,6 +537,9 @@ class PlayerController extends ChangeNotifier {
     _progressTimer?.cancel();
     _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _saveProgress();
+      // Position stream goes silent when parked at the end; the
+      // timer still gets a chance to run the end watchdog.
+      if (handler != null && !isTts) _checkTrackEnd(_p.position);
     });
     notifyListeners();
   }
@@ -637,6 +643,9 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _startTrack(Track t, {bool resume = true}) async {
+    _startGen++;
+    _endStallSince = null;
+    _endStallPos = null;
     store.touchRecent(t);
     if (_trackStarter != null) {
       await _trackStarter(t);
@@ -931,6 +940,15 @@ class PlayerController extends ChangeNotifier {
   }
 
   bool _switching = false;
+  // End-of-track guard: just_audio_windows sometimes parks at
+  // position == duration without ever emitting completed (Bilibili
+  // ep2/43 screenshot, 2026-12-18), so auto-next never fired.
+  // Position watchdog + completed event share one once-per-start
+  // latch, reset by every successful track start.
+  int _startGen = 0;
+  int _endHandledGen = -1;
+  DateTime? _endStallSince;
+  Duration? _endStallPos;
 
   /// Next/previous with re-entry guard (double-tap used to race two
   /// loads) and failure recovery: a failed switch restores the old
@@ -1168,7 +1186,32 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Position watchdog for a missing completed event: at (or
+  /// stalled within 2s of) the end while playing, treat as
+  /// completed. Pure decision in [trackEndedAt] for tests.
+  void _checkTrackEnd(Duration pos) {
+    if (_switching || loading || isTts || handler == null) return;
+    if (!_p.playing) return;
+    final dur = _p.duration ??
+        (current?.durationSec == null
+            ? null
+            : Duration(seconds: current!.durationSec!));
+    if (dur == null || dur <= Duration.zero) return;
+    final now = DateTime.now();
+    if (_endStallPos == null || pos != _endStallPos) {
+      _endStallPos = pos;
+      _endStallSince = now;
+    }
+    final stalled = now.difference(_endStallSince ?? now);
+    if (trackEndedAt(pos, dur, stalledFor: stalled)) {
+      diag('end watchdog pos=${pos.inSeconds}/${dur.inSeconds}');
+      _onCompleted();
+    }
+  }
+
   void _onCompleted() {
+    if (_endHandledGen == _startGen) return;
+    _endHandledGen = _startGen;
     final t = current;
     if (t != null && t.durationSec != null) {
       store.setProgress(t.id, t.durationSec!, t.durationSec);
@@ -1235,4 +1278,17 @@ String formatCountdown(Duration d) {
   final m = (total % 3600) ~/ 60;
   final sec = (total % 60).toString().padLeft(2, '0');
   return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+}
+
+/// Pure end-of-track decision (unit-tested): ended when position
+/// reaches the last 800ms, or stalls (no advance) within the last
+/// 2s for at least 3s — the Windows backend parking at the end
+/// without a completed event.
+bool trackEndedAt(Duration pos, Duration dur,
+    {Duration stalledFor = Duration.zero}) {
+  if (dur <= Duration.zero || pos <= Duration.zero) return false;
+  final left = dur - pos;
+  if (left <= const Duration(milliseconds: 800)) return true;
+  return left <= const Duration(seconds: 2) &&
+      stalledFor >= const Duration(seconds: 3);
 }

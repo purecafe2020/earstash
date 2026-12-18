@@ -7,6 +7,7 @@ import '../core/open_library.dart';
 import '../core/hub.dart';
 import '../core/link_resolver.dart';
 import '../core/podcast_search.dart';
+import '../core/models.dart';
 import '../core/video_search.dart';
 import '../main.dart';
 import 'player_page.dart';
@@ -68,11 +69,24 @@ class _SearchPageState extends State<SearchPage> {
   String? _ytError;
   bool _searched = false;
   int _gen = 0; // drops stale async results after a newer search
+  List<String> get _history {
+    try {
+      return store.searchHistory[_historyTab] ?? const [];
+    } catch (_) {
+      return const []; // store not initialized (widget tests)
+    }
+  }
+
+  String get _historyTab => switch (_source) {
+        DiscoverSource.bilibili => 'bili',
+        DiscoverSource.youtube => 'yt',
+        DiscoverSource.all => 'want',
+      };
 
   @override
   void initState() {
     super.initState();
-    _search(source: widget.initialSource);
+    _search(sourceArg: widget.initialSource);
   }
 
   @override
@@ -81,7 +95,11 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  Future<void> _search({DiscoverSource source = DiscoverSource.all}) async {
+  Future<void> _search({DiscoverSource? sourceArg}) async {
+    // Manual submit/button keeps the CURRENT tab: defaulting to
+    // all recorded history under 想听 while the user searched
+    // B站/YouTube, so home showed no history (2026-12-18).
+    final source = sourceArg ?? _source;
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
     try {
@@ -284,7 +302,7 @@ class _SearchPageState extends State<SearchPage> {
           Row(children: [
             Expanded(child: Text(L.t('discover_video_failed'))),
             TextButton(
-              onPressed: () => _search(source: source),
+              onPressed: () => _search(sourceArg: source),
               child: Text(L.t('retry')),
             ),
           ])
@@ -362,10 +380,22 @@ class _SearchPageState extends State<SearchPage> {
                               await widget.onVideoTap!(v);
                               return;
                             }
-                            final all =
-                                await LinkResolver.resolveAll(v.url);
-                            final ok = await player.playTracks(
-                                all.tracks, all.start);
+                            // YouTube: queue is the search-results
+                            // list itself (lazy resolve per item),
+                            // so next = next YouTube result, not
+                            // an unrelated featured continuation.
+                            // Bilibili keeps collection expansion.
+                            final isYt = v.platform == 'YouTube';
+                            final ytQueue =
+                                isYt ? youtubeQueueTracks(_yt) : null;
+                            final all = isYt
+                                ? null
+                                : await LinkResolver.resolveAll(v.url);
+                            final ok = isYt
+                                ? await player.playTracks(ytQueue!,
+                                    _yt.indexWhere((e) => e.url == v.url))
+                                : await player.playTracks(
+                                    all!.tracks, all.start);
                             if (ok && context.mounted) {
                               Navigator.push(
                                   context,
@@ -445,6 +475,34 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ],
           ),
+          if (_history.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              const Icon(Icons.history, size: 16),
+              const SizedBox(width: 6),
+              Text(L.t('search_history'),
+                  style: Theme.of(context).textTheme.labelMedium),
+              const Spacer(),
+              TextButton(
+                onPressed: () {
+                  store.clearSearchHistory(_historyTab);
+                  store.save();
+                  setState(() {});
+                },
+                child: Text(L.t('clear_history')),
+              ),
+            ]),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final q in _history)
+                ActionChip(
+                  label: Text(q),
+                  onPressed: () {
+                    _ctrl.text = q;
+                    _search();
+                  },
+                ),
+            ]),
+          ],
           const SizedBox(height: 16),
           Text(L.t('discover_bili'),
               style: Theme.of(context).textTheme.titleMedium),
@@ -457,7 +515,7 @@ class _SearchPageState extends State<SearchPage> {
                     _ctrl.text.trim() == q,
                 onSelected: (_) {
                   _ctrl.text = q;
-                  _search(source: DiscoverSource.bilibili);
+                  _search(sourceArg: DiscoverSource.bilibili);
                 },
               ),
           ]),
@@ -473,7 +531,7 @@ class _SearchPageState extends State<SearchPage> {
                     _ctrl.text.trim() == q,
                 onSelected: (_) {
                   _ctrl.text = q;
-                  _search(source: DiscoverSource.youtube);
+                  _search(sourceArg: DiscoverSource.youtube);
                 },
               ),
           ]),
@@ -610,3 +668,19 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 }
+
+/// YouTube search results as a lazy queue: empty uri + sourceUrl,
+/// resolved only when each item plays. Subtitle labels the queue
+/// source honestly in the queue sheet.
+List<Track> youtubeQueueTracks(List<VideoResult> results) => [
+      for (final v in results)
+        Track(
+          id: 'yt:${v.url}',
+          title: v.title,
+          subtitle: 'YouTube · ${v.author}',
+          uri: '',
+          artwork: v.cover,
+          source: TrackSource.link,
+          sourceUrl: v.url,
+        ),
+    ];

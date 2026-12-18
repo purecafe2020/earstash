@@ -137,7 +137,15 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> _flushSave() async {
-    if (_writing || !_dirty) return;
+    if (_writing) {
+      // A save landed mid-write and its debounce timer fired
+      // here: re-arm instead of dropping it (search history
+      // recorded during a write was lost this way).
+      _saveTimer?.cancel();
+      _saveTimer = Timer(const Duration(milliseconds: 150), _flushSave);
+      return;
+    }
+    if (!_dirty) return;
     _writing = true;
     _dirty = false;
     final waiters = List.of(_saveWaiters);

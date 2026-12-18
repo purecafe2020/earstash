@@ -649,6 +649,31 @@ class _PlayerPageState extends State<PlayerPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Say where this queue came from: a YouTube
+                // search queue vs the featured continuation that
+                // auto-starts after a list ends look alike.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      all.isNotEmpty &&
+                              all.first.subtitle.startsWith('YouTube')
+                          ? L.t('queue_yt')
+                          : all.isNotEmpty &&
+                                  (all.first.subtitle.startsWith('精选') ||
+                                      all.first.subtitle
+                                          .startsWith('Featured'))
+                              ? L.t('queue_featured')
+                              : all.isNotEmpty &&
+                                      all.first.subtitle
+                                          .startsWith('Bilibili')
+                                  ? L.t('queue_bili')
+                                  : L.t('queue'),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                ),
                 if (player.queueCapped)
                   Padding(
                     padding: const EdgeInsets.all(12),
