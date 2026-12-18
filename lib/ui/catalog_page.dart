@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/feed_labels.dart';
 import '../core/i18n.dart';
 import '../core/presets.dart';
 import '../main.dart';
@@ -159,11 +160,12 @@ class _CatalogPageState extends State<CatalogPage> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            '${p.lang == 'zh' ? '中文' : 'EN'} · '
-                            '${p.category(L.isZh)} · ${p.desc(L.isZh)}',
+                            '${p.desc(L.isZh)}\n'
+                            '${feedLabelLine(zh: L.isZh, feedUrl: p.feedUrl, title: p.title, categoryKey: p.categoryKey, categoryLabel: p.category(L.isZh), lang: p.lang)}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
+                          isThreeLine: true,
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [

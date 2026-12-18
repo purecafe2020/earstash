@@ -3,22 +3,21 @@ import 'package:earstash/core/rss.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('filter: all=50, never fewer than zh/en subsets', () {
+  test('home filter:精选 subset (<=12), category is true subset', () {
+    // Superseded 2026-12-18: home no longer dumps the whole catalog;
+    // null = personalized精选, language chips capped too, full list
+    // behind 查看全部 (filterCatalog still returns everything).
     final all = homeFilteredRecommendations('zh', null);
     final zh = homeFilteredRecommendations('zh', 'zh');
     final en = homeFilteredRecommendations('zh', 'en');
-    expect(all.length, presetFeeds.length);
-    expect(all.length, 50);
-    expect(zh.length, 16);
-    expect(en.length, 34);
-    expect(all.length, greaterThan(zh.length));
-    expect(all.length, greaterThan(en.length));
-    expect(zh.length + en.length, all.length);
-    // Category filter is a true subset of all.
+    expect(all.length, lessThanOrEqualTo(homePickLimit));
+    expect(all.length, lessThan(presetFeeds.length));
+    expect(zh.every((p) => p.lang == 'zh'), isTrue);
+    expect(en.every((p) => p.lang == 'en'), isTrue);
+    expect(filterCatalog().length, presetFeeds.length);
     final tech = homeFilteredRecommendations('zh', 'tech');
     expect(tech, isNotEmpty);
     expect(tech.every((p) => p.categoryKey == 'tech'), isTrue);
-    expect(tech.length, lessThan(all.length));
   });
 
   test('rss: HTML 403 page gives friendly error, not XmlParserException', () {

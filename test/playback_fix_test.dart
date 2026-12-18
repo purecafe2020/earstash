@@ -222,8 +222,8 @@ void main() {
     PodcastSearchResult r(String feed) =>
         PodcastSearchResult(title: feed, author: '', feedUrl: feed);
 
-    test('zh searches CN+US, en searches US', () {
-      expect(PodcastSearch.countriesFor(zh: true), ['CN', 'US']);
+    test('zh searches CN+US+HK+TW, en searches US', () {
+      expect(PodcastSearch.countriesFor(zh: true), ['CN', 'US', 'HK', 'TW']);
       expect(PodcastSearch.countriesFor(zh: false), ['US']);
     });
 
@@ -254,7 +254,8 @@ void main() {
         zh: true,
         retryDelay: Duration.zero,
         fetcher: (uri) async {
-          final country = uri.queryParameters['country']!;
+          final country = uri.queryParameters['country'];
+          if (country == null) return http.Response('[]', 200);
           calls[country] = (calls[country] ?? 0) + 1;
           if (country == 'CN' && calls[country] == 1) {
             return http.Response('err', 500);
@@ -269,7 +270,7 @@ void main() {
           );
         },
       );
-      expect(calls, {'CN': 2, 'US': 1});
+      expect(calls, {'CN': 2, 'US': 1, 'HK': 1, 'TW': 1});
       expect(results.map((e) => e.feedUrl), [
         'https://a/cn',
         'https://a/shared',
@@ -285,6 +286,9 @@ void main() {
         zh: true,
         retryDelay: Duration.zero,
         fetcher: (uri) async {
+          if (uri.queryParameters['country'] == null) {
+            return http.Response('[]', 200);
+          }
           if (uri.queryParameters['country'] == 'CN') {
             throw const Socketish();
           }

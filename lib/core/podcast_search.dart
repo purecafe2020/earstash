@@ -5,16 +5,13 @@ import 'package:http/http.dart' as http;
 
 import 'i18n.dart';
 
-/// Online podcast discovery via Apple's public iTunes Search API
-/// (no key, no account). Results carry the show's public RSS
-/// feedUrl, which is what Earstash subscribes to — discovery is
-/// strengthened without inventing results or scraping closed apps.
-///
-/// Chinese search queries BOTH the CN and US storefronts: many zh
-/// shows are only listed in US (and vice versa), so a CN-only search
-/// silently missed them. Results are interleaved, deduped by feed,
-/// and capped; each storefront gets one retry, and one storefront
-/// failing never discards the other's results.
+/// Online discovery across public directories (no key, no account):
+/// Apple Podcasts (CN/US/HK/TW storefronts for zh), gpodder.net and
+/// fyyd.de. PodcastIndex/ListenNotes need a signed API key, so they
+/// are deliberately not shipped keyless. Results carry the show's
+/// public RSS feedUrl plus source/platform/type labels so users can
+/// choose without reading raw URLs. One directory failing never
+/// discards the others' results.
 class PodcastSearchResult {
   const PodcastSearchResult({
     required this.title,
@@ -22,12 +19,20 @@ class PodcastSearchResult {
     required this.feedUrl,
     this.artwork,
     this.genre,
+    this.source = 'Apple Podcasts',
+    this.episodeCount,
+    this.updated,
+    this.language,
   });
   final String title;
   final String author;
   final String feedUrl;
   final String? artwork;
   final String? genre;
+  final String source; // directory the result came from
+  final int? episodeCount;
+  final DateTime? updated;
+  final String? language;
 }
 
 class PodcastSearchException implements Exception {
@@ -41,11 +46,11 @@ class PodcastSearchException implements Exception {
 typedef PodcastSearchFetcher = Future<http.Response> Function(Uri uri);
 
 class PodcastSearch {
-  static const resultLimit = 25;
+  static const resultLimit = 40;
   static const _perCountryLimit = 25;
 
   static List<String> countriesFor({required bool zh}) =>
-      zh ? const ['CN', 'US'] : const ['US'];
+      zh ? const ['CN', 'US', 'HK', 'TW'] : const ['US'];
 
   static Uri searchUri(
     String term, {
@@ -85,6 +90,8 @@ class PodcastSearch {
               (r['artworkUrl600'] as String?) ??
               (r['artworkUrl100'] as String?),
           genre: r['primaryGenreName'] as String?,
+          episodeCount: (r['trackCount'] as num?)?.toInt(),
+          updated: DateTime.tryParse('${r['releaseDate'] ?? ''}'),
         ),
       );
     }
@@ -97,6 +104,55 @@ class PodcastSearch {
       k = k.substring(0, k.length - 1);
     }
     return k;
+  }
+
+  static Uri gpodderUri(String term) =>
+      Uri.https('gpodder.net', '/search.json', {'q': term.trim()});
+
+  static Uri fyydUri(String term) => Uri.https(
+      'api.fyyd.de', '/0.2/search/podcast', {'title': term.trim()});
+
+  /// gpodder.net public directory search (no key).
+  static List<PodcastSearchResult> parseGpodder(String body) {
+    final j = jsonDecode(body);
+    if (j is! List) return const [];
+    final seen = <String>{};
+    final out = <PodcastSearchResult>[];
+    for (final r in j) {
+      if (r is! Map) continue;
+      final feed = (r['url'] as String?)?.trim() ?? '';
+      if (!feed.startsWith('http') || !seen.add(_feedKey(feed))) continue;
+      out.add(PodcastSearchResult(
+        title: (r['title'] as String?) ?? feed,
+        author: (r['author'] as String?) ?? '',
+        feedUrl: feed,
+        artwork: r['logo_url'] as String?,
+        source: 'gpodder',
+      ));
+    }
+    return out;
+  }
+
+  /// fyyd.de public directory search (no key).
+  static List<PodcastSearchResult> parseFyyd(String body) {
+    final j = jsonDecode(body);
+    if (j is! Map || j['data'] is! List) return const [];
+    final seen = <String>{};
+    final out = <PodcastSearchResult>[];
+    for (final r in j['data'] as List) {
+      if (r is! Map) continue;
+      final feed = (r['xmlURL'] as String?)?.trim() ?? '';
+      if (!feed.startsWith('http') || !seen.add(_feedKey(feed))) continue;
+      out.add(PodcastSearchResult(
+        title: (r['title'] as String?) ?? feed,
+        author: (r['author'] as String?) ?? '',
+        feedUrl: feed,
+        artwork: (r['imgURL'] as String?) ?? (r['thumbImageURL'] as String?),
+        source: 'fyyd',
+        language: r['language'] as String?,
+      ));
+    }
+    return out;
   }
 
   /// Merge per-country lists round-robin (first list first) so a
@@ -146,10 +202,28 @@ class PodcastSearch {
             .then<List<PodcastSearchResult>?>((r) => r)
             .catchError((_) => null),
     ]);
-    if (groups.every((g) => g == null)) {
+    // Extra public directories in parallel; failure = empty group.
+    Future<List<PodcastSearchResult>?> extra(
+        Uri uri, List<PodcastSearchResult> Function(String) parse) async {
+      try {
+        final res = await fetch(uri);
+        return res.statusCode == 200
+            ? parse(utf8.decode(res.bodyBytes))
+            : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final extras = await Future.wait([
+      extra(gpodderUri(term), parseGpodder),
+      extra(fyydUri(term), parseFyyd),
+    ]);
+    final all = [...groups, ...extras];
+    if (all.every((g) => g == null)) {
       throw PodcastSearchException(L.t('search_failed'));
     }
-    return mergeResults([for (final g in groups) ?g]);
+    return mergeResults([for (final g in all) ?g]);
   }
 
   /// One storefront, retried once on network/timeout/429/5xx or a

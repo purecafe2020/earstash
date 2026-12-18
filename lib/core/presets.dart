@@ -36,6 +36,8 @@ class PresetFeed {
 
 /// categoryKey -> (zh label, en label)
 const catalogCategories = <String, (String, String)>{
+  'novel': ('有声小说', 'Audio novels'),
+  'audiobook': ('有声书', 'Audiobooks'),
   'news': ('新闻', 'News'),
   'tech': ('科技', 'Tech'),
   'business': ('商业财经', 'Business'),
@@ -77,15 +79,89 @@ List<PresetFeed> homeRecommendations(String preferredLang) => [
       ...presetFeeds.where((p) => p.lang != preferredLang),
     ];
 
-/// Home chip filter: null = ALL feeds (50), 'zh'/'en' = language,
-/// otherwise a categoryKey. All must never show fewer than a
-/// language subset (regression: all was capped at 12 < zh 13).
+/// Home is a 精选 (curated subset), never the whole catalog: at most
+/// [homePickLimit] rows. Personalization, in order: categories the
+/// user picked as interests, categories of shows they already
+/// subscribe to (liked), preferred language; catalog order breaks
+/// ties and no category may flood the rail (>3 in first pass).
+/// Already-subscribed shows are excluded — home recommends new
+/// listening; subscriptions have their own section below.
+const homePickLimit = 12;
+
+List<PresetFeed> featuredPicks(
+  String preferredLang, {
+  Set<String> interests = const {},
+  Set<String> subscribedFeedUrls = const {},
+  int limit = homePickLimit,
+}) {
+  final likedCats = <String>{
+    for (final p in presetFeeds)
+      if (subscribedFeedUrls.contains(p.feedUrl)) p.categoryKey,
+  };
+  final scored = <(int, int, PresetFeed)>[];
+  for (var i = 0; i < presetFeeds.length; i++) {
+    final p = presetFeeds[i];
+    if (subscribedFeedUrls.contains(p.feedUrl)) continue;
+    var score = 0;
+    if (interests.contains(p.categoryKey)) score += 5;
+    if (likedCats.contains(p.categoryKey)) score += 3;
+    if (p.lang == preferredLang) score += 2;
+    scored.add((score, i, p));
+  }
+  scored.sort((a, b) {
+    final byScore = b.$1.compareTo(a.$1);
+    return byScore != 0 ? byScore : a.$2.compareTo(b.$2);
+  });
+  final out = <PresetFeed>[];
+  final perCat = <String, int>{};
+  for (final e in scored) {
+    if (out.length >= limit) break;
+    if ((perCat[e.$3.categoryKey] ?? 0) >= 3) continue;
+    perCat[e.$3.categoryKey] = (perCat[e.$3.categoryKey] ?? 0) + 1;
+    out.add(e.$3);
+  }
+  if (out.length < limit) {
+    for (final e in scored) {
+      if (out.length >= limit) break;
+      if (!out.contains(e.$3)) out.add(e.$3);
+    }
+  }
+  return out;
+}
+
+/// Why a pick is on home, in user words ('' = plain精选).
+String pickReason(
+  PresetFeed p, {
+  required bool zh,
+  Set<String> interests = const {},
+  Set<String> subscribedFeedUrls = const {},
+}) {
+  if (interests.contains(p.categoryKey)) {
+    return zh ? '你的偏好' : 'Your interest';
+  }
+  final liked = presetFeeds.any((e) =>
+      subscribedFeedUrls.contains(e.feedUrl) &&
+      e.categoryKey == p.categoryKey);
+  if (liked) return zh ? '与订阅同类' : 'Like your subscriptions';
+  return '';
+}
+
+/// Home chip filter: null = personalized精选 (<=12), 'zh'/'en' =
+/// language精选 (<=12), otherwise that category. The full catalog
+/// lives behind 查看全部 — home never dumps every feed.
 List<PresetFeed> homeFilteredRecommendations(
-    String preferredLang, String? filter) {
+  String preferredLang,
+  String? filter, {
+  Set<String> interests = const {},
+  Set<String> subscribedFeedUrls = const {},
+}) {
+  if (filter == null) {
+    return featuredPicks(preferredLang,
+        interests: interests, subscribedFeedUrls: subscribedFeedUrls);
+  }
   final all = homeRecommendations(preferredLang);
-  if (filter == null) return all;
   if (filter == 'zh' || filter == 'en') {
-    return all.where((p) => p.lang == filter).toList();
+    return all.where((p) => p.lang == filter).take(homePickLimit).toList();
   }
   return all.where((p) => p.categoryKey == filter).toList();
 }
@@ -428,4 +504,22 @@ const presetFeeds = <PresetFeed>[
   PresetFeed(title: 'Fresh Air', feedUrl: 'https://feeds.npr.org/381444908/podcast.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/68/35/32/683532c0-dd91-676a-eeef-3ace951cd6e9/mza_6896198885971355473.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'interview', descZh: 'NPR 经典人物访谈', descEn: 'Classic NPR interviews'),
   PresetFeed(title: 'SmartLess', feedUrl: 'https://feeds.simplecast.com/hNaFxXpO', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/b1/93/5f/b1935f9f-35be-9144-e813-626bd8dabfb4/mza_4132654708551836825.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'comedy', descZh: '三位喜剧演员的访谈秀', descEn: 'Comedy interview show'),
   PresetFeed(title: 'Armchair Expert', feedUrl: 'https://rss.art19.com/armchair-expert', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/f0/13/8f/f0138f4b-8bc3-0a64-2c11-ef566840f60f/mza_3062409012210474882.jpeg/600x600bb.jpg', lang: 'en', categoryKey: 'interview', descZh: '名人与专家的深度对谈', descEn: 'Celebrity and expert conversations'),
+  // 有声小说/有声书 (verified 2026-12-18: feed 200 + first enclosure
+  // Range 206 + artwork 206; classics/public-domain leaning).
+  PresetFeed(title: '红楼梦', feedUrl: 'https://papi.qingting.fm/podcast/channels/12132', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/08/f6/ef/08f6efa2-677b-c1c6-4cb8-7d45480bbda5/mza_8467103556212926163.png/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '四大名著之首，120 回全本朗读', descEn: 'Dream of the Red Chamber, full 120-chapter reading'),
+  PresetFeed(title: '三国演义-原著朗读', feedUrl: 'https://papi.qingting.fm/podcast/channels/10845', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts115/v4/4b/06/44/4b064412-e24b-46e1-02a5-2d5e616c70da/mza_11206474640318097558.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '罗贯中原著朗读，324 集', descEn: 'Romance of the Three Kingdoms, original-text reading'),
+  PresetFeed(title: '水浒传', feedUrl: 'https://papi.qingting.fm/podcast/channels/12133', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/13/d3/cb/13d3cba4-85b5-6c3c-61e2-8a6534ec97b3/mza_11245700471692381994.png/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '梁山好汉 120 回全本', descEn: 'Water Margin, complete 120 chapters'),
+  PresetFeed(title: '聊斋志异 全本有声书', feedUrl: 'https://www.ximalaya.com/album/132207461.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/e0/af/93/e0af9356-ab85-e8d3-74d6-3831ec9502db/mza_17379941415211275179.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '蒲松龄聊斋全本，433 集', descEn: 'Strange Tales from a Chinese Studio, complete'),
+  PresetFeed(title: '世界经典侦探推理悬疑小说大全集', feedUrl: 'https://www.ximalaya.com/album/76421143.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts126/v4/e7/94/5c/e7945cb0-ce29-0386-5388-73f1e498f783/mza_10034419556934478802.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '世界经典侦探悬疑小说合集', descEn: 'Classic detective and mystery stories collection'),
+  PresetFeed(title: '黑森林|经典武侠|多人有声剧|多播', feedUrl: 'https://www.ximalaya.com/album/84479312.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/ec/1b/d6/ec1bd6e6-749c-372d-e93e-573b0383ee8a/mza_6365227128666120737.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '经典武侠多人有声剧', descEn: 'Classic wuxia, full-cast audio drama'),
+  PresetFeed(title: '江户川乱步|推理悬疑奇幻小说集', feedUrl: 'https://www.ximalaya.com/album/16071395.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts125/v4/de/07/a6/de07a6c7-1151-f916-99bc-39b40ce3dffb/mza_1120623021529277068.jpg/600x600bb.jpg', lang: 'zh', categoryKey: 'novel', descZh: '江户川乱步推理悬疑奇幻集', descEn: 'Edogawa Ranpo mystery and fantasy stories'),
+  PresetFeed(title: '有声书｜骆驼祥子 (老舍)', feedUrl: 'https://www.ximalaya.com/album/18622568.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts116/v4/c8/35/10/c83510be-d0a9-f477-495a-c63e93482b30/mza_15004993460622031260.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'audiobook', descZh: '老舍《骆驼祥子》有声书', descEn: 'Rickshaw Boy by Lao She'),
+  PresetFeed(title: '简爱|世界名著|多播|多人有声书', feedUrl: 'https://www.ximalaya.com/album/84405485.xml', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/b9/70/d3/b970d3a0-43b6-0870-e74e-bd997c5fa146/mza_4778884053343442942.jpeg/600x600bb.jpg', lang: 'zh', categoryKey: 'audiobook', descZh: '夏洛蒂·勃朗特《简爱》多播版', descEn: 'Jane Eyre, multi-narrator edition'),
+  PresetFeed(title: 'Adventures of Sherlock Holmes (LibriVox)', feedUrl: 'https://librivox.org/rss/4469', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/5f/88/96/5f8896e9-9be5-529a-af14-cc807367568a/mza_1382744875394257421.png/600x600bb.jpg', lang: 'en', categoryKey: 'audiobook', descZh: '福尔摩斯探案集，LibriVox 公版朗读', descEn: 'Sherlock Holmes, LibriVox public-domain reading'),
+  PresetFeed(title: 'Sense and Sensibility (LibriVox)', feedUrl: 'https://librivox.org/rss/4358', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/5f/88/96/5f8896e9-9be5-529a-af14-cc807367568a/mza_1382744875394257421.png/600x600bb.jpg', lang: 'en', categoryKey: 'audiobook', descZh: '简·奥斯汀《理智与情感》', descEn: 'Sense and Sensibility by Jane Austen (LibriVox)'),
+  PresetFeed(title: 'Anne of Green Gables (LibriVox)', feedUrl: 'https://librivox.org/rss/5009', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/5f/88/96/5f8896e9-9be5-529a-af14-cc807367568a/mza_1382744875394257421.png/600x600bb.jpg', lang: 'en', categoryKey: 'audiobook', descZh: '《绿山墙的安妮》广播剧版', descEn: 'Anne of Green Gables, dramatic reading (LibriVox)'),
+  PresetFeed(title: 'The Secret Garden (LibriVox)', feedUrl: 'https://librivox.org/rss/7059', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/5f/88/96/5f8896e9-9be5-529a-af14-cc807367568a/mza_1382744875394257421.png/600x600bb.jpg', lang: 'en', categoryKey: 'audiobook', descZh: '《秘密花园》广播剧版', descEn: 'The Secret Garden, dramatic reading (LibriVox)'),
+  PresetFeed(title: 'The Odyssey (LibriVox)', feedUrl: 'https://librivox.org/rss/65', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Features/v4/5f/88/96/5f8896e9-9be5-529a-af14-cc807367568a/mza_1382744875394257421.png/600x600bb.jpg', lang: 'en', categoryKey: 'audiobook', descZh: '荷马《奥德赛》英文朗读', descEn: 'Homer\'s Odyssey in English (LibriVox)'),
+  PresetFeed(title: 'Classic Ghost Stories', feedUrl: 'https://feeds.megaphone.fm/CGS4976092693', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/0e/72/9f/0e729f6e-f753-e1ff-5d83-f0113487874d/mza_17964081036420499629.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'novel', descZh: '经典恐怖文学朗读，404 集', descEn: 'Classic horror literature readings'),
+  PresetFeed(title: 'Classic Detective Stories', feedUrl: 'https://feeds.megaphone.fm/classicdetectivestoriespodcast', artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Podcasts112/v4/a0/a8/7f/a0a87f85-66b8-1391-e295-55301d1d3a10/mza_12323773536677760912.jpg/600x600bb.jpg', lang: 'en', categoryKey: 'novel', descZh: '经典侦探小说朗读', descEn: 'Classic detective story readings'),
 ];

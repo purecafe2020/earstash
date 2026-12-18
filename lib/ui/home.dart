@@ -9,6 +9,7 @@ import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
 import '../core/export.dart';
+import '../core/feed_labels.dart';
 import '../core/home_layout.dart';
 import '../core/podcast_search.dart';
 import '../core/presets.dart';
@@ -461,8 +462,24 @@ class _HomeTabState extends State<_HomeTab> {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   Text(
-                    '${p.desc(L.isZh)} · ${p.lang == 'zh' ? '中文' : 'EN'} · ${p.category(L.isZh)}',
-                    maxLines: 1,
+                    [
+                      p.desc(L.isZh),
+                      feedLabelLine(
+                        zh: L.isZh,
+                        feedUrl: p.feedUrl,
+                        title: p.title,
+                        categoryKey: p.categoryKey,
+                        categoryLabel: p.category(L.isZh),
+                        lang: p.lang,
+                      ),
+                      pickReason(p,
+                          zh: L.isZh,
+                          interests: store.interests.toSet(),
+                          subscribedFeedUrls: {
+                            for (final e in store.subscriptions) e.feedUrl
+                          }),
+                    ].where((e) => e.isNotEmpty).join(' · '),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -510,8 +527,72 @@ class _HomeTabState extends State<_HomeTab> {
     ),
   );
 
-  List<PresetFeed> _filtered(String lang) =>
-      homeFilteredRecommendations(lang, _filter);
+  List<PresetFeed> _filtered(String lang) => homeFilteredRecommendations(
+        lang,
+        _filter,
+        interests: store.interests.toSet(),
+        subscribedFeedUrls: {
+          for (final e in store.subscriptions) e.feedUrl
+        },
+      );
+
+  Future<void> _editInterests() async {
+    final picked = store.interests.toSet();
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(L.t('interests_title'),
+                    style: Theme.of(c).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(L.t('interests_sub'),
+                    style: Theme.of(c).textTheme.bodySmall),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final e in catalogCategories.entries)
+                      FilterChip(
+                        label: Text(L.isZh ? e.value.$1 : e.value.$2),
+                        selected: picked.contains(e.key),
+                        onSelected: (v) => setSheet(() =>
+                            v ? picked.add(e.key) : picked.remove(e.key)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c, false),
+                      child: Text(L.t('interests_skip')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(c, true),
+                      child: Text(L.t('interests_done')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (done == null) return;
+    store.interests = done ? picked.toList() : store.interests;
+    store.interestsChosen = true;
+    await store.save();
+    if (mounted) setState(() {});
+  }
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -653,10 +734,26 @@ class _HomeTabState extends State<_HomeTab> {
             ),
           ),
         ],
+        if (!store.interestsChosen) ...[
+          const SizedBox(height: 18),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.favorite_outline),
+              title: Text(L.t('interests_title')),
+              subtitle: Text(L.t('interests_sub')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _editInterests,
+            ),
+          ),
+        ],
         const SizedBox(height: 22),
         Row(
           children: [
             Expanded(child: _section(context, L.t('recommendations'))),
+            TextButton(
+              onPressed: _editInterests,
+              child: Text(L.t('interests_edit')),
+            ),
             TextButton(
               onPressed: () => Navigator.push(
                 context,
@@ -671,7 +768,7 @@ class _HomeTabState extends State<_HomeTab> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              _chip('${L.t('all')} ${presetFeeds.length}', null),
+              _chip(L.t('featured'), null),
               _chip(
                 '中文 ${presetFeeds.where((p) => p.lang == 'zh').length}',
                 'zh',
@@ -723,10 +820,19 @@ class _HomeTabState extends State<_HomeTab> {
             leading: _art(s.artwork),
             title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
-              s.episodes.isEmpty
-                  ? '${s.episodes.length} ${L.t('episodes')}'
-                  : '${s.episodes.first.title} · ${s.episodes.length} ${L.t('episodes')}',
-              maxLines: 1,
+              [
+                feedLabelLine(
+                  zh: L.isZh,
+                  feedUrl: s.feedUrl,
+                  title: s.title,
+                  genre: s.category,
+                  lang: s.language,
+                  episodeCount: s.episodes.length,
+                  updated: s.updated,
+                ),
+                if (s.episodes.isNotEmpty) s.episodes.first.title,
+              ].where((e) => e.isNotEmpty).join(' · '),
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
             trailing: s.episodes.isEmpty

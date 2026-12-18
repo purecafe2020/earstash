@@ -109,8 +109,31 @@ class Rss {
         transcripts: transcripts,
       ));
     }
+    String? clean(String? v) {
+      final t = v?.replaceAll(RegExp(r'<[^>]*>'), ' ').trim();
+      return (t == null || t.isEmpty) ? null : TextDecode.repair(t);
+    }
+
+    String? category;
+    for (final e in channel.childElements) {
+      if (e.name.local == 'category') {
+        category = e.getAttribute('text') ?? clean(e.innerText);
+        if (category != null && category.isNotEmpty) break;
+      }
+    }
     return Subscription(
-        feedUrl: feedUrl, title: title, artwork: artwork, episodes: episodes);
+      feedUrl: feedUrl,
+      title: title,
+      artwork: artwork,
+      episodes: episodes,
+      description: clean(_itunesText(channel, 'summary') ??
+          textOf(channel, 'description')),
+      author: clean(_itunesText(channel, 'author') ??
+          textOf(channel, 'author') ??
+          textOf(channel, 'managingEditor')),
+      language: clean(textOf(channel, 'language')),
+      category: clean(category),
+    );
   }
 
   static const _audioExts = {

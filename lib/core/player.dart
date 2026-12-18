@@ -158,8 +158,9 @@ class PlaybackProbe {
     if (uri.scheme == 'http') {
       final upgraded = httpsUpgrade(uri);
       final second = await fn(upgraded, headers);
-      if (second.ok)
+      if (second.ok) {
         return (uri: second.finalUri ?? upgraded, headers: headers);
+      }
       // Prefer the https verdict when the server actually answered;
       // a bare network failure there says less than e.g. http 403.
       final verdict = second.statusCode != null ? second : first;
@@ -500,8 +501,9 @@ class PlayerController extends ChangeNotifier {
       _ttsChunk = 0;
       if (resume) {
         final p = store.progress[t.id];
-        if (p != null)
+        if (p != null) {
           _ttsChunk = p.positionSec.clamp(0, _ttsChunks.length - 1);
+        }
       }
       await _speakChunk();
     } else {

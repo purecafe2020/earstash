@@ -155,17 +155,44 @@ class Subscription {
   String title;
   String? artwork;
   List<Episode> episodes;
+  // Human-readable feed info (parsed from channel, shown instead of
+  // the raw RSS URL): what it is, who makes it, language, category.
+  String? description;
+  String? author;
+  String? language;
+  String? category;
   Subscription({
     required this.feedUrl,
     required this.title,
     this.artwork,
     this.episodes = const [],
+    this.description,
+    this.author,
+    this.language,
+    this.category,
   });
+
+  /// Latest episode date = "updated" freshness for labels.
+  DateTime? get updated {
+    DateTime? best;
+    for (final e in episodes) {
+      if (e.published != null &&
+          (best == null || e.published!.isAfter(best))) {
+        best = e.published;
+      }
+    }
+    return best;
+  }
+
   Map<String, dynamic> toJson() => {
         'feedUrl': feedUrl,
         'title': title,
         'artwork': artwork,
         'episodes': episodes.map((e) => e.toJson()).toList(),
+        'description': description,
+        'author': author,
+        'language': language,
+        'category': category,
       };
   factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
         feedUrl: j['feedUrl'] as String,
@@ -174,6 +201,10 @@ class Subscription {
         episodes: ((j['episodes'] as List?) ?? [])
             .map((e) => Episode.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        description: j['description'] as String?,
+        author: j['author'] as String?,
+        language: j['language'] as String?,
+        category: j['category'] as String?,
       );
 }
 

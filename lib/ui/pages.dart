@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/ai.dart';
 import '../core/chapter_split.dart';
 import '../core/dialogue.dart';
+import '../core/feed_labels.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/export.dart';
@@ -50,6 +51,10 @@ class _PodcastPageState extends State<PodcastPage> {
       widget.sub.title = fresh.title;
       widget.sub.artwork = fresh.artwork;
       widget.sub.episodes = fresh.episodes;
+      widget.sub.description = fresh.description;
+      widget.sub.author = fresh.author;
+      widget.sub.language = fresh.language;
+      widget.sub.category = fresh.category;
       await store.save();
       return true;
     } catch (e) {
@@ -154,8 +159,51 @@ class _PodcastPageState extends State<PodcastPage> {
         ],
       ),
       body: ListView.builder(
-        itemCount: sub.episodes.length,
-        itemBuilder: (_, i) {
+        itemCount: sub.episodes.length + 1,
+        itemBuilder: (_, idx) {
+          if (idx == 0) {
+            // Human-readable feed card: what/where/type/freshness,
+            // never the raw RSS URL as the main information.
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final label in feedLabelLine(
+                      zh: L.isZh,
+                      feedUrl: sub.feedUrl,
+                      title: sub.title,
+                      genre: sub.category,
+                      lang: sub.language,
+                      episodeCount: sub.episodes.length,
+                      updated: sub.updated,
+                    ).split(' · '))
+                      Chip(
+                        label: Text(label),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
+                      ),
+                  ]),
+                  if ((sub.author ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(sub.author!,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                  if ((sub.description ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(sub.description!,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                  const SizedBox(height: 8),
+                ],
+              ),
+            );
+          }
+          final i = idx - 1;
           final e = sub.episodes[i];
           final p = store.progress['pod:${e.guid}'];
           return ListTile(

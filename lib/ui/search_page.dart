@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/i18n.dart';
+import '../core/feed_labels.dart';
 import '../core/podcast_search.dart';
 import '../core/presets.dart';
 import 'pages.dart';
@@ -22,6 +23,7 @@ class _SearchPageState extends State<SearchPage> {
   bool _busy = false;
   String? _error;
   String? _busyFeed;
+  String? _type; // null=all, podcast|audiobook|novel
 
   @override
   void initState() {
@@ -86,6 +88,12 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final local = filterCatalog(query: _ctrl.text.trim());
+    final results = _type == null
+        ? _results
+        : _results
+            .where((r) =>
+                typeKeyOf(title: r.title, genre: r.genre) == _type)
+            .toList();
     return Scaffold(
       appBar: AppBar(
         title: Text(L.t('discover')),
@@ -142,16 +150,34 @@ class _SearchPageState extends State<SearchPage> {
                 ActionChip(label: Text(name), onPressed: _guide),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          Text(L.t('search_sources_note'),
+              style: Theme.of(context).textTheme.labelSmall),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final (key, label) in [
+              (null, L.t('type_all')),
+              ('podcast', typeLabel('podcast', L.isZh)),
+              ('audiobook', typeLabel('audiobook', L.isZh)),
+              ('novel', typeLabel('novel', L.isZh)),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: _type == key,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => setState(() => _type = key),
+              ),
+          ]),
+          const SizedBox(height: 16),
           if (_busy) const Center(child: CircularProgressIndicator()),
           if (_error != null)
             Text(_error!, style: Theme.of(context).textTheme.bodySmall),
-          if (!_busy && _error == null && _results.isEmpty)
+          if (!_busy && _error == null && results.isEmpty)
             Text(
               L.t('search_empty'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          for (final r in _results)
+          for (final r in results)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: r.artwork == null
@@ -173,10 +199,23 @@ class _SearchPageState extends State<SearchPage> {
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                [r.author, if (r.genre != null) r.genre!].join(' · '),
-                maxLines: 1,
+                [
+                  if (r.author.isNotEmpty) r.author,
+                  feedLabelLine(
+                    zh: L.isZh,
+                    feedUrl: r.feedUrl,
+                    title: r.title,
+                    genre: r.genre,
+                    lang: r.language,
+                    episodeCount: r.episodeCount,
+                    updated: r.updated,
+                    source: r.source,
+                  ),
+                ].join('\n'),
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
+              isThreeLine: true,
               trailing: _busyFeed == r.feedUrl
                   ? const SizedBox(
                       width: 20,
@@ -201,10 +240,12 @@ class _SearchPageState extends State<SearchPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  p.desc(L.isZh),
-                  maxLines: 1,
+                  '${p.desc(L.isZh)}\n'
+                  '${feedLabelLine(zh: L.isZh, feedUrl: p.feedUrl, title: p.title, categoryKey: p.categoryKey, categoryLabel: p.category(L.isZh), lang: p.lang)}',
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
+                isThreeLine: true,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _busyFeed == null ? () => _open(p.feedUrl) : null,
               ),
