@@ -486,7 +486,9 @@ class PlayerController extends ChangeNotifier {
   Track? loadingTrack;
 
   PlayerController(this.store,
-      {this._audioInit, this._audioProbe, this._trackStarter, this._continuation});
+      {this._audioInit, this._audioProbe, this._trackStarter, this._continuation}) {
+    headerProxy.onDiag = diag;
+  }
 
   AudioPlayer get _p => handler!.player;
   Track? get current =>
@@ -588,15 +590,23 @@ class PlayerController extends ChangeNotifier {
     // Lazy queue track (Bilibili part/collection episode): resolve
     // its signed URL only now, so queueing 100 parts neither fires
     // 100 playurl calls nor lets URLs expire before their turn.
+    var justResolved = false;
     if (t.uri.trim().isEmpty && t.sourceUrl != null) {
       t = await _resolveLazy(t);
+      justResolved = true;
     }
     try {
       await _startTrack(t, resume: resume);
     } catch (e) {
-      // Stale signed CDN link (recent/playlist restore): re-resolve
-      // from the original page once instead of failing the episode.
       if (t.sourceUrl == null || t.uri.trim().isEmpty) rethrow;
+      // Fresh lazy resolve already probed the whole mirror chain;
+      // re-resolving identically just re-rolls the same 403 and
+      // invites risk control (device log: resolve twice, same
+      // failure). Only retry after dropping the guest fingerprint
+      // so mirror assignment can change; stale restored links
+      // re-resolve directly.
+      if (justResolved) LinkResolver.resetBiliGuest();
+      diag('re-resolve after start failure: $e');
       final fresh = await _resolveLazy(t);
       await _startTrack(fresh, resume: resume);
     }
@@ -667,14 +677,34 @@ class PlayerController extends ChangeNotifier {
       Uri? playUri;
       final candidates = <({Uri uri, Map<String, String> headers})>[];
       if (isRemote) {
-        // Probe first (Range 1KB, UA headers, http->https upgrade,
-        // redirects resolved to final CDN URL for the player);
-        // throws friendly PlaybackException on 403/404/timeout.
-        final resolved = await PlaybackProbe.resolve(
+        // Probe the candidate CHAIN (primary + backup mirrors +
+        // other tiers), not just the primary: one bilivideo mirror
+        // 403ing for this egress must fall through to the akamai
+        // backup / next tier instead of failing the episode
+        // (2026-12-18 鬼吹灯 ep2: mirrorhw 403, backups unprobed).
+        final chain = <Uri>[
           rawUri,
-          t.headers,
-          probe: _audioProbe,
-        );
+          for (final fb in t.fallbackUris)
+            if (Uri.tryParse(fb) != null) Uri.parse(fb),
+        ];
+        ({Uri uri, Map<String, String> headers})? resolvedOrNull;
+        Object? probeErr;
+        for (final u in chain) {
+          try {
+            resolvedOrNull = await PlaybackProbe.resolve(
+              u,
+              t.headers,
+              probe: _audioProbe,
+            );
+            diag('probe ok ${u.host}');
+            break;
+          } catch (e) {
+            diag('probe fail ${u.host}: $e');
+            probeErr = e;
+          }
+        }
+        if (resolvedOrNull == null) throw probeErr!;
+        final resolved = resolvedOrNull;
         playUri = resolved.uri;
         // Windows backend drops headers: route signed CDNs through
         // the loopback proxy ONLY — a direct candidate there is a
@@ -686,7 +716,7 @@ class PlayerController extends ChangeNotifier {
             uri: await headerProxy.wrap(resolved.uri, resolved.headers),
             headers: const <String, String>{},
           ));
-          for (final fb in t.fallbackUris.take(2)) {
+          for (final fb in t.fallbackUris.where((f) => f != resolved.uri.toString()).take(3)) {
             final fbu = Uri.tryParse(fb);
             if (fbu != null) {
               candidates.add((
@@ -697,7 +727,7 @@ class PlayerController extends ChangeNotifier {
           }
         } else {
           candidates.add(resolved);
-          for (final fb in t.fallbackUris.take(2)) {
+          for (final fb in t.fallbackUris.where((f) => f != resolved.uri.toString()).take(3)) {
             final fbu = Uri.tryParse(fb);
             if (fbu != null) {
               candidates.add((uri: fbu, headers: resolved.headers));

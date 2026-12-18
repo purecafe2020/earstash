@@ -19,7 +19,13 @@ class HeaderProxy {
   final _routes = <String, ({Uri uri, Map<String, String> headers})>{};
   int _seq = 0;
 
+  /// Stage diagnostics (host/status only, no signed URLs) wired
+  /// to the player's diagnostic log — a silent proxy made
+  /// just_audio_windows failures undiagnosable on device.
+  void Function(String msg)? onDiag;
+
   static const chunkBytes = 512 * 1024;
+  static const laterChunkBytes = 1024 * 1024;
 
   bool get running => _server != null;
 
@@ -79,13 +85,43 @@ class HeaderProxy {
     HttpClient client,
     ({Uri uri, Map<String, String> headers}) route,
     int start,
+    int end, {
+    bool rangeParam = false,
+  }) async {
+    // googlevideo also honours &range=start-end in the URL —
+    // ScreenBridge's verified fallback shape when the Range
+    // header form is refused/throttled (403/416/empty).
+    var uri = route.uri;
+    if (rangeParam) {
+      uri = uri.replace(queryParameters: {
+        ...uri.queryParameters,
+        'range': '$start-$end',
+      });
+    }
+    final up = await client.openUrl('GET', uri);
+    route.headers.forEach(up.headers.set);
+    if (!rangeParam) up.headers.set('range', 'bytes=$start-$end');
+    up.headers.set('accept-encoding', 'identity');
+    final res = await up.close().timeout(const Duration(seconds: 15));
+    onDiag?.call(
+        'proxy ${uri.host} bytes=$start-$end${rangeParam ? ' (param)' : ''} -> ${res.statusCode}');
+    return res;
+  }
+
+  /// First chunk with one &range= retry on refusal (googlevideo).
+  Future<HttpClientResponse> _upstreamRetry(
+    HttpClient client,
+    ({Uri uri, Map<String, String> headers}) route,
+    int start,
     int end,
   ) async {
-    final up = await client.openUrl('GET', route.uri);
-    route.headers.forEach(up.headers.set);
-    up.headers.set('range', 'bytes=$start-$end');
-    up.headers.set('accept-encoding', 'identity');
-    return up.close().timeout(const Duration(seconds: 15));
+    var res = await _upstream(client, route, start, end);
+    if ((res.statusCode == 403 || res.statusCode == 416) &&
+        route.uri.host.contains('googlevideo.com')) {
+      await res.drain<void>().catchError((_) {});
+      res = await _upstream(client, route, start, end, rangeParam: true);
+    }
+    return res;
   }
 
   Future<void> _serve(
@@ -101,9 +137,11 @@ class HeaderProxy {
     // from Content-Range and surfaces upstream 403/404 as-is.
     // Suffix ranges need total first: ask for byte 0-0.
     var probeStart = start < 0 ? 0 : start;
-    var probeEnd = probeStart + (start < 0 ? 0 : chunkBytes - 1);
+    // HEAD only needs total/type: don't pull a full chunk.
+    var probeEnd =
+        probeStart + (start < 0 || req.method == 'HEAD' ? 0 : chunkBytes - 1);
     if (wantEnd != null && wantEnd < probeEnd) probeEnd = wantEnd;
-    var res = await _upstream(client, route, probeStart, probeEnd);
+    var res = await _upstreamRetry(client, route, probeStart, probeEnd);
     if (res.statusCode != 206 && res.statusCode != 200) {
       req.response.statusCode = res.statusCode;
       await res.drain<void>().catchError((_) {});
@@ -114,7 +152,12 @@ class HeaderProxy {
     final total = cr == null
         ? null
         : int.tryParse(cr.split('/').last.trim());
-    final contentType = res.headers.value('content-type');
+    var contentType = res.headers.value('content-type');
+    if (contentType == null ||
+        contentType.contains('octet-stream') ||
+        contentType.contains('text/')) {
+      contentType = 'audio/mp4';
+    }
 
     // CRITICAL: Dart HttpResponse buffers output by default; a
     // long audio stream then reaches the player in huge delayed
@@ -124,9 +167,7 @@ class HeaderProxy {
     if (res.statusCode == 200 || total == null) {
       // Upstream ignored Range: pass through untouched.
       req.response.statusCode = 200;
-      if (contentType != null) {
-        req.response.headers.set('content-type', contentType);
-      }
+      req.response.headers.set('content-type', contentType);
       final len = res.headers.contentLength;
       if (len >= 0) req.response.headers.contentLength = len;
       if (req.method == 'HEAD') {
@@ -141,7 +182,7 @@ class HeaderProxy {
     if (start < 0) {
       start = (total + start).clamp(0, total);
       await res.drain<void>().catchError((_) {});
-      res = await _upstream(client, route, start, start + chunkBytes - 1);
+      res = await _upstreamRetry(client, route, start, start + chunkBytes - 1);
       if (res.statusCode != 206) {
         req.response.statusCode = res.statusCode;
         await res.drain<void>().catchError((_) {});
@@ -151,9 +192,7 @@ class HeaderProxy {
     }
     final end = (wantEnd ?? total - 1).clamp(start, total - 1);
     req.response.statusCode = want == null ? 200 : 206;
-    if (contentType != null) {
-      req.response.headers.set('content-type', contentType);
-    }
+    req.response.headers.set('content-type', contentType);
     req.response.headers.set('accept-ranges', 'bytes');
     req.response.headers.contentLength = end - start + 1;
     if (want != null) {
@@ -182,8 +221,8 @@ class HeaderProxy {
       await req.response.flush().catchError((_) {});
       if (pos > end) break;
       if (got == 0) break; // upstream stalled/ended early
-      final nextEnd = (pos + chunkBytes - 1).clamp(pos, end);
-      current = await _upstream(client, route, pos, nextEnd);
+      final nextEnd = (pos + laterChunkBytes - 1).clamp(pos, end);
+      current = await _upstreamRetry(client, route, pos, nextEnd);
       if (current.statusCode != 206) {
         await current.drain<void>().catchError((_) {});
         break;

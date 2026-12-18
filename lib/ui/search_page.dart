@@ -84,6 +84,18 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _search({DiscoverSource source = DiscoverSource.all}) async {
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
+    try {
+      store.addSearchHistory(
+          switch (source) {
+            DiscoverSource.bilibili => 'bili',
+            DiscoverSource.youtube => 'yt',
+            DiscoverSource.all => 'want',
+          },
+          q);
+      store.save();
+    } catch (_) {
+      // History is best-effort; never block a search.
+    }
     final gen = ++_gen;
     bool live() => mounted && gen == _gen;
     setState(() {

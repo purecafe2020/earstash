@@ -29,6 +29,8 @@ class Store extends ChangeNotifier {
   List<String> interests = []; // preferred categoryKeys (onboarding)
   bool interestsChosen = false;
   bool autoContinueFeatured = true; // queue end -> 精选 continue
+  // Recent search keywords per home tab: bili|yt|want, newest first.
+  Map<String, List<String>> searchHistory = {};
   // Cached subtitle lines (incl. translations) per track id, newest last.
   Map<String, List<SubtitleLine>> subtitleCache = {};
 
@@ -89,6 +91,12 @@ class Store extends ChangeNotifier {
             .toList();
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
+        searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
+          (k, v) => MapEntry(
+            k.toString(),
+            ((v as List?) ?? []).map((e) => '$e').toList(),
+          ),
+        );
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -165,12 +173,30 @@ class Store extends ChangeNotifier {
       'interests': interests,
       'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
+      'searchHistory': searchHistory,
       'subtitleCache': subtitleCache.map(
         (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),
       ),
     };
     return j;
   }
+
+  static const searchHistoryCap = 12;
+
+  /// Record a keyword under its tab (bili|yt|want): newest first,
+  /// deduped case-insensitively, capped. Links are not keywords.
+  void addSearchHistory(String tab, String keyword) {
+    final q = keyword.trim();
+    if (q.isEmpty || q.contains('://') || q.length > 60) return;
+    final list = searchHistory[tab] ??= [];
+    list.removeWhere((e) => e.toLowerCase() == q.toLowerCase());
+    list.insert(0, q);
+    if (list.length > searchHistoryCap) {
+      searchHistory[tab] = list.sublist(0, searchHistoryCap);
+    }
+  }
+
+  void clearSearchHistory(String tab) => searchHistory.remove(tab);
 
   void touchRecent(Track t) {
     recent.removeWhere((e) => e.id == t.id);

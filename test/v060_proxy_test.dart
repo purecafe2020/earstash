@@ -42,7 +42,7 @@ void main() {
     for (final r in ranges) {
       final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(r)!;
       expect(int.parse(m.group(2)!) - int.parse(m.group(1)!),
-          lessThan(HeaderProxy.chunkBytes));
+          lessThan(HeaderProxy.laterChunkBytes));
     }
     // HEAD answers from first chunk without body.
     final hreq = await client.openUrl('HEAD', wrapped);

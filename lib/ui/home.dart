@@ -216,6 +216,16 @@ class _HomeTabState extends State<_HomeTab> {
   bool _srcTouched = false;
   DiscoverSource? get _effectiveSrc =>
       _srcTouched ? _src : (L.isZh ? DiscoverSource.bilibili : DiscoverSource.youtube);
+  String get _historyTab => switch (_effectiveSrc) {
+        DiscoverSource.bilibili => 'bili',
+        DiscoverSource.youtube => 'yt',
+        _ => 'want',
+      };
+
+  void _recordSearch(String q) {
+    store.addSearchHistory(_historyTab, q);
+    store.save();
+  }
 
   @override
   void initState() {
@@ -233,6 +243,7 @@ class _HomeTabState extends State<_HomeTab> {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
     if (looksLikeSearchPhrase(input)) {
+      _recordSearch(input);
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -670,12 +681,15 @@ class _HomeTabState extends State<_HomeTab> {
                 : youtubeCategories))
               ActionChip(
                 label: Text(q),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => SearchPage(
-                          initialQuery: q, initialSource: _effectiveSrc!)),
-                ),
+                onPressed: () {
+                  _recordSearch(q);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => SearchPage(
+                            initialQuery: q, initialSource: _effectiveSrc!)),
+                  );
+                },
               ),
           ]),
           const SizedBox(height: 10),
@@ -739,6 +753,34 @@ class _HomeTabState extends State<_HomeTab> {
             style: Theme.of(context).textTheme.labelSmall,
           ),
         ),
+        if ((store.searchHistory[_historyTab] ?? const []).isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            const Icon(Icons.history, size: 16),
+            const SizedBox(width: 6),
+            Text(L.t('search_history'),
+                style: Theme.of(context).textTheme.labelMedium),
+            const Spacer(),
+            TextButton(
+              onPressed: () {
+                store.clearSearchHistory(_historyTab);
+                store.save();
+                setState(() {});
+              },
+              child: Text(L.t('clear_history')),
+            ),
+          ]),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final q in store.searchHistory[_historyTab]!)
+              ActionChip(
+                label: Text(q),
+                onPressed: () {
+                  _ctrl.text = q;
+                  _go();
+                },
+              ),
+          ]),
+        ],
         if (store.recent.isNotEmpty) ...[
           const SizedBox(height: 22),
           _section(context, L.t('continue')),

@@ -426,30 +426,73 @@ class LinkResolver {
     final audios = ((dash?['audio'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
-        .toList()
-      ..sort((a, b) => ((b['bandwidth'] as num?) ?? 0)
-          .compareTo((a['bandwidth'] as num?) ?? 0));
+        .toList();
     if (audios.isEmpty) {
       throw Exception(
           'Bilibili: no audio stream returned (login/member/region content is not bypassed)');
     }
-    final best = audios.first;
-    final backups = ((best['backupUrl'] ?? best['backup_url']) as List? ?? const [])
-        .map((e) => '$e')
-        .where((e) => e.startsWith('http'))
-        .toList();
+    final candidates = biliAudioCandidates(audios);
     return Track(
       id: lazy.id,
       title: lazy.title,
       subtitle: lazy.subtitle,
-      uri: (best['baseUrl'] ?? best['base_url']) as String,
+      uri: candidates.first,
       artwork: lazy.artwork,
       source: TrackSource.link,
       durationSec: lazy.durationSec,
-      headers: lazy.headers,
+      // CDN checks Referer: the video page itself, like the web
+      // player (and yt-dlp) sends — bare domain is weaker.
+      headers: {
+        'Referer':
+            'https://www.bilibili.com/video/${part.bvid}/?p=${part.page}',
+        'User-Agent': _biliUa,
+      },
       sourceUrl: lazy.sourceUrl,
-      fallbackUris: backups,
+      fallbackUris: candidates.skip(1).toList(),
     );
+  }
+
+  /// All DASH audio tiers as a host-diverse candidate chain (pure,
+  /// unit-tested). A single mirror host can 403 for one egress
+  /// (2026-12-18 device: upos-sz-mirrorhw 403 on ep2 while ep1
+  /// played; VM probes of the same cid all 206) — the akamai
+  /// backup and the other tiers (30232/30216) must be reachable
+  /// candidates, not discarded. Order: mid tier first (speech,
+  /// fast start), then high, then low; within a tier base then
+  /// backups; dedupe by URL, cap the chain.
+  static List<String> biliAudioCandidates(
+      List<Map<String, dynamic>> audios) {
+    int tierRank(Map<String, dynamic> a) {
+      final bw = (a['bandwidth'] as num?)?.toInt() ?? 0;
+      if (bw >= 50000 && bw <= 100000) return 0; // ~64-80k speech
+      if (bw > 100000) return 1;
+      return 2;
+    }
+
+    final sorted = [...audios]
+      ..sort((a, b) => tierRank(a).compareTo(tierRank(b)));
+    final out = <String>[];
+    final seen = <String>{};
+    for (final a in sorted) {
+      final urls = <String>[
+        '${a['baseUrl'] ?? a['base_url']}',
+        ...(((a['backupUrl'] ?? a['backup_url']) as List?) ?? const [])
+            .map((e) => '$e'),
+      ];
+      for (final u in urls) {
+        if (u.startsWith('http') && seen.add(u)) out.add(u);
+      }
+    }
+    return out.take(8).toList();
+  }
+
+  /// Drop guest fingerprint/WBI key so the next resolve re-rolls
+  /// mirror assignment after an all-candidates 403.
+  static void resetBiliGuest() {
+    _buvid3 = null;
+    _buvid4 = null;
+    _mixinKey = null;
+    _keyAt = null;
   }
 
   /// Resolve ONE lazy collection part directly by bvid+cid from its
@@ -490,7 +533,7 @@ class LinkResolver {
     try {
       final mixin = await _ensureMixinKey();
       final signed = wbiSign(
-        {'bvid': bvid, 'cid': '$cid', 'fnval': 16, 'fnver': 0, 'fourk': 1},
+        {'bvid': bvid, 'cid': '$cid', 'qn': 80, 'fnval': 4048, 'fnver': 0, 'fourk': 1},
         mixin,
         wtsSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       );
@@ -504,7 +547,8 @@ class LinkResolver {
         Uri.https('api.bilibili.com', '/x/player/playurl', {
           'bvid': bvid,
           'cid': '$cid',
-          'fnval': '16',
+          'qn': '80',
+          'fnval': '4048',
           'fourk': '1',
         }),
       );
