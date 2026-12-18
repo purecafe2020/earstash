@@ -331,9 +331,11 @@ class _SearchPageState extends State<SearchPage> {
                             tooltip: L.t('add_to_playlist'),
                             onPressed: () async {
                               try {
-                                final t = await LinkResolver.resolve(v.url);
+                                final all =
+                                    await LinkResolver.resolveAll(v.url);
                                 if (context.mounted) {
-                                  await addTracksToPlaylist(context, [t]);
+                                  await addTracksToPlaylist(
+                                      context, all.tracks);
                                 }
                               } catch (e) {
                                 if (context.mounted) snack(context, '$e');
@@ -349,8 +351,10 @@ class _SearchPageState extends State<SearchPage> {
                               await widget.onVideoTap!(v);
                               return;
                             }
-                            final t = await LinkResolver.resolve(v.url);
-                            final ok = await player.playTracks([t], 0);
+                            final all =
+                                await LinkResolver.resolveAll(v.url);
+                            final ok = await player.playTracks(
+                                all.tracks, all.start);
                             if (ok && context.mounted) {
                               Navigator.push(
                                   context,
@@ -477,7 +481,7 @@ class _SearchPageState extends State<SearchPage> {
                 },
               ),
           ]),
-          ..._videoSections(context),
+          if (_source != DiscoverSource.all) ..._videoSections(context),
           if (_source == DiscoverSource.all) ...[
           const SizedBox(height: 16),
           Text(
@@ -653,6 +657,7 @@ class _SearchPageState extends State<SearchPage> {
                 onTap: _busyFeed == null ? () => _open(p.feedUrl) : null,
               ),
           ],
+          ..._videoSections(context),
           ],
         ],
       ),

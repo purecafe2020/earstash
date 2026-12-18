@@ -10,6 +10,7 @@ import 'dart:io' show Platform;
 
 import 'dialogue.dart';
 import 'header_proxy.dart';
+import 'link_resolver.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'presets.dart';
@@ -568,8 +569,46 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _startCurrent({bool resume = true}) async {
-    final t = current;
+    var t = current;
     if (t == null) return;
+    // Lazy queue track (Bilibili part/collection episode): resolve
+    // its signed URL only now, so queueing 100 parts neither fires
+    // 100 playurl calls nor lets URLs expire before their turn.
+    if (t.uri.trim().isEmpty && t.sourceUrl != null) {
+      t = await _resolveLazy(t);
+    }
+    try {
+      await _startTrack(t, resume: resume);
+    } catch (e) {
+      // Stale signed CDN link (recent/playlist restore): re-resolve
+      // from the original page once instead of failing the episode.
+      if (t.sourceUrl == null || t.uri.trim().isEmpty) rethrow;
+      final fresh = await _resolveLazy(t);
+      await _startTrack(fresh, resume: resume);
+    }
+  }
+
+  Future<Track> _resolveLazy(Track t) async {
+    final resolved = await LinkResolver.resolve(t.sourceUrl!);
+    // Keep queue identity/title/numbering; take fresh uri+headers.
+    final merged = Track(
+      id: t.id,
+      title: t.title,
+      subtitle: t.subtitle,
+      uri: resolved.uri,
+      artwork: t.artwork ?? resolved.artwork,
+      source: t.source,
+      durationSec: t.durationSec ?? resolved.durationSec,
+      headers: resolved.headers.isEmpty ? t.headers : resolved.headers,
+      sourceUrl: t.sourceUrl,
+    );
+    final gi = globalIndex;
+    if (gi >= 0 && gi < _sourceTracks.length) _sourceTracks[gi] = merged;
+    if (index >= 0 && index < queue.length) queue[index] = merged;
+    return merged;
+  }
+
+  Future<void> _startTrack(Track t, {bool resume = true}) async {
     store.touchRecent(t);
     if (_trackStarter != null) {
       await _trackStarter(t);

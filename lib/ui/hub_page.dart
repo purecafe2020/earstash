@@ -180,8 +180,8 @@ class _HubTabState extends State<HubTab> {
         }
         return;
       }
-      final track = await LinkResolver.resolve(item.url);
-      final ok = await player.playTracks([track], 0);
+      final all = await LinkResolver.resolveAll(item.url);
+      final ok = await player.playTracks(all.tracks, all.start);
       if (ok && mounted) {
         Navigator.push(
           context,
@@ -204,8 +204,8 @@ class _HubTabState extends State<HubTab> {
       return;
     }
     try {
-      final track = await LinkResolver.resolve(item.url);
-      if (mounted) await addTracksToPlaylist(context, [track]);
+      final all = await LinkResolver.resolveAll(item.url);
+      if (mounted) await addTracksToPlaylist(context, all.tracks);
     } catch (e) {
       if (mounted) snack(context, '$e');
     }

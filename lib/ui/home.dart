@@ -256,8 +256,8 @@ class _HomeTabState extends State<_HomeTab> {
           );
         }
       } else {
-        final track = await LinkResolver.resolve(input);
-        if (mounted) await _linkActions(track);
+        final all = await LinkResolver.resolveAll(input);
+        if (mounted) await _linkActions(all.tracks, all.start);
       }
       _ctrl.clear();
     } catch (e) {
@@ -271,7 +271,8 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   /// Parsed link: play, add to a playlist, or convert to RSS.
-  Future<void> _linkActions(Track track) async {
+  Future<void> _linkActions(List<Track> tracks, int start) async {
+    final track = tracks[start];
     await showModalBottomSheet<void>(
       context: context,
       builder: (c) => SafeArea(
@@ -285,14 +286,16 @@ class _HomeTabState extends State<_HomeTab> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(track.subtitle),
+              subtitle: Text(tracks.length > 1
+                    ? '${track.subtitle} · ${tracks.length} ${L.t('tracks')}'
+                    : track.subtitle),
             ),
             ListTile(
               leading: const Icon(Icons.play_arrow),
               title: Text(L.t('play_now')),
               onTap: () async {
                 Navigator.pop(c);
-                final ok = await player.playTracks([track], 0);
+                final ok = await player.playTracks(tracks, start);
                 if (ok && mounted) {
                   Navigator.push(
                     context,
@@ -311,7 +314,7 @@ class _HomeTabState extends State<_HomeTab> {
               title: Text(L.t('add_to_playlist')),
               onTap: () {
                 Navigator.pop(c);
-                addTracksToPlaylist(context, [track]);
+                addTracksToPlaylist(context, tracks);
               },
             ),
             ListTile(

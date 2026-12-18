@@ -139,6 +139,19 @@ class LinkResolver {
     }
   }
 
+  /// Full episode list for multi-part / collection links.
+  /// Bilibili 分P and 合集 (ugc_season) return every part as a lazy
+  /// track (empty uri + sourceUrl, resolved on play so signed URLs
+  /// never expire in queue); the requested part is resolved eagerly
+  /// and [start] points at it. Other kinds: single track, start 0.
+  static Future<({List<Track> tracks, int start})> resolveAll(
+      String input) async {
+    if (classify(input) != LinkKind.bilibili) {
+      return (tracks: [await resolve(input)], start: 0);
+    }
+    return _bilibiliAll(extractUrl(input) ?? input.trim());
+  }
+
   // ---- Public page og:audio (Xiaoyuzhou / Ximalaya free) ----
   // Only metadata the page itself publishes to anonymous visitors.
   // No login, no paywall bypass: if og:audio is absent we refuse.
@@ -290,7 +303,66 @@ class LinkResolver {
     if (_buvid3 != null) 'Cookie': 'buvid3=$_buvid3; buvid4=${_buvid4 ?? ''}',
   };
 
-  static Future<Track> _bilibili(String input) async {
+  /// One playable part of a Bilibili video/collection (pure parse).
+  static List<({String bvid, Object cid, String title, int? durationSec, String? pic, int page})>
+      biliParts(Map<String, dynamic> data) {
+    final out = <({String bvid, Object cid, String title, int? durationSec, String? pic, int page})>[];
+    final seen = <String>{};
+    void add(String bvid, Object? cid, String title, int? dur, String? pic, int page) {
+      if (cid == null || bvid.isEmpty) return;
+      if (!seen.add('$bvid:$cid')) return;
+      out.add((bvid: bvid, cid: cid, title: title, durationSec: dur, pic: pic, page: page));
+    }
+
+    void addVideo(Map<String, dynamic> v, String fallbackTitle) {
+      final bvid = (v['bvid'] as String?) ?? '';
+      final arc = v['arc'] is Map ? Map<String, dynamic>.from(v['arc'] as Map) : null;
+      final title = (arc?['title'] as String?) ?? (v['title'] as String?) ?? fallbackTitle;
+      final pic = (arc?['pic'] as String?) ?? (v['pic'] as String?);
+      final pages = (v['pages'] as List?) ?? const [];
+      if (pages.length > 1) {
+        for (var i = 0; i < pages.length; i++) {
+          final pg = Map<String, dynamic>.from(pages[i] as Map);
+          final part = (pg['part'] as String?) ?? '';
+          add(bvid, pg['cid'],
+              part.isEmpty || part == title ? title : '$title · $part',
+              pg['duration'] as int?, pic, i + 1);
+        }
+      } else if (pages.length == 1) {
+        final pg = Map<String, dynamic>.from(pages.first as Map);
+        add(bvid, pg['cid'] ?? v['cid'], title,
+            pg['duration'] as int? ?? arc?['duration'] as int? ?? v['duration'] as int?,
+            pic, 1);
+      } else {
+        add(bvid, v['cid'], title,
+            arc?['duration'] as int? ?? v['duration'] as int?, pic, 1);
+      }
+    }
+
+    // 合集/系列: ugc_season sections -> episodes (each its own BV,
+    // possibly multi-part itself). This is the 鬼吹灯8部合集 case:
+    // view.pages only had the first video's parts, queue showed 1.
+    final season = data['ugc_season'] is Map
+        ? Map<String, dynamic>.from(data['ugc_season'] as Map)
+        : null;
+    final sections = (season?['sections'] as List?) ?? const [];
+    for (final sec in sections) {
+      final episodes =
+          (Map<String, dynamic>.from(sec as Map)['episodes'] as List?) ?? const [];
+      for (final ep in episodes) {
+        addVideo(Map<String, dynamic>.from(ep as Map),
+            (data['title'] as String?) ?? '');
+      }
+    }
+    if (out.length > 1) return out;
+    out.clear();
+    seen.clear();
+    addVideo(data, (data['title'] as String?) ?? '');
+    return out;
+  }
+
+  static Future<({List<Track> tracks, int start})> _bilibiliAll(
+      String input) async {
     var target = input;
     if (input.contains('b23.tv')) {
       final real = await _followRedirects(input);
@@ -303,62 +375,83 @@ class LinkResolver {
     }
     await _ensureBuvid();
     final view = await _biliJson(
-      Uri.https(
-        'api.bilibili.com',
-        '/x/web-interface/view',
-        bv != null ? {'bvid': bv} : {'aid': av!},
-      ),
+      Uri.https('api.bilibili.com', '/x/web-interface/view',
+          bv != null ? {'bvid': bv} : {'aid': av!}),
     );
     _checkBiliCode(view, 'view');
     final data = view['data'] as Map<String, dynamic>;
-    final bvid = (data['bvid'] as String?) ?? bv ?? 'av$av';
-    final title = (data['title'] as String?) ?? bvid;
-    final pic = data['pic'] as String?;
-    // Multi-part: honour ?p=N, default first part.
-    final pages = (data['pages'] as List?) ?? const [];
+    final parts = biliParts(data);
+    if (parts.isEmpty) throw Exception('Bilibili: no playable parts');
+    // Start at the linked video/part, not blindly at episode 1.
     final pParam =
         int.tryParse(Uri.tryParse(target)?.queryParameters['p'] ?? '') ?? 1;
-    var cid = data['cid'];
-    var dur = data['duration'] as int?;
-    if (pages.isNotEmpty) {
-      final idx = (pParam - 1).clamp(0, pages.length - 1);
-      final page = Map<String, dynamic>.from(pages[idx] as Map);
-      cid = page['cid'];
-      dur = page['duration'] as int? ?? dur;
-    }
-    final play = await _biliPlayUrl(bvid, cid);
-    final dash =
-        (play['data'] as Map<String, dynamic>?)?['dash']
-            as Map<String, dynamic>?;
-    final audios =
-        ((dash?['audio'] as List?) ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
-            .toList()
-          ..sort(
-            (a, b) => ((b['bandwidth'] as num?) ?? 0).compareTo(
-              (a['bandwidth'] as num?) ?? 0,
-            ),
-          );
+    var start = parts.indexWhere(
+        (e) => (bv == null || e.bvid == bv) && e.page == pParam);
+    if (start < 0) start = parts.indexWhere((e) => e.bvid == bv);
+    if (start < 0) start = 0;
+    final tracks = <Track>[
+      for (var i = 0; i < parts.length; i++)
+        Track(
+          id: 'bili:${parts[i].bvid}:${parts[i].cid}',
+          title: parts.length > 1
+              ? '${i + 1}. ${parts[i].title}'
+              : parts[i].title,
+          subtitle: parts.length > 1
+              ? 'Bilibili · ${i + 1}/${parts.length}'
+              : 'Bilibili',
+          uri: '',
+          artwork: parts[i].pic ?? data['pic'] as String?,
+          source: TrackSource.link,
+          durationSec: parts[i].durationSec,
+          headers: const {
+            'Referer': 'https://www.bilibili.com',
+            'User-Agent': _biliUa,
+          },
+          sourceUrl:
+              'https://www.bilibili.com/video/${parts[i].bvid}?p=${parts[i].page}',
+        ),
+    ];
+    // Resolve the start part eagerly so play/add fails honestly now,
+    // not after queueing; the rest stay lazy.
+    tracks[start] = await _biliTrack(parts[start], tracks[start]);
+    return (tracks: tracks, start: start);
+  }
+
+  static Future<Track> _biliTrack(
+      ({String bvid, Object cid, String title, int? durationSec, String? pic, int page}) part,
+      Track lazy) async {
+    final play = await _biliPlayUrl(part.bvid, part.cid);
+    final dash = (play['data'] as Map<String, dynamic>?)?['dash']
+        as Map<String, dynamic>?;
+    final audios = ((dash?['audio'] as List?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .where((a) => (a['baseUrl'] ?? a['base_url']) != null)
+        .toList()
+      ..sort((a, b) => ((b['bandwidth'] as num?) ?? 0)
+          .compareTo((a['bandwidth'] as num?) ?? 0));
     if (audios.isEmpty) {
       throw Exception(
-        'Bilibili: no audio stream returned (login/member/region content is not bypassed)',
-      );
+          'Bilibili: no audio stream returned (login/member/region content is not bypassed)');
     }
     final best = audios.first;
+    // backupUrl mirrors: keep as sourceUrl fallback handled by
+    // re-resolve; primary first.
     return Track(
-      id: 'bili:$bvid:$cid',
-      title: title,
-      subtitle: 'Bilibili',
+      id: lazy.id,
+      title: lazy.title,
+      subtitle: lazy.subtitle,
       uri: (best['baseUrl'] ?? best['base_url']) as String,
-      artwork: pic,
+      artwork: lazy.artwork,
       source: TrackSource.link,
-      durationSec: dur,
-      headers: const {
-        'Referer': 'https://www.bilibili.com',
-        'User-Agent': _biliUa,
-      },
+      durationSec: lazy.durationSec,
+      headers: lazy.headers,
+      sourceUrl: lazy.sourceUrl,
     );
+  }
+
+  static Future<Track> _bilibili(String input) async {
+    final all = await _bilibiliAll(input);
+    return all.tracks[all.start];
   }
 
   static Future<Map<String, dynamic>> _biliPlayUrl(
@@ -746,6 +839,7 @@ class LinkResolver {
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
         // googlevideo checks the issuing client's UA; mismatch = 403.
         headers: {'User-Agent': client.ua},
+        sourceUrl: 'https://www.youtube.com/watch?v=$id',
       );
     }
     final hls = streaming['hlsManifestUrl'] as String?;
