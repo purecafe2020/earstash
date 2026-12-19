@@ -279,6 +279,11 @@ check("search source: collect-only, no official-search card",
       and "searchSourceOfficialUrl" not in lib_src
       and "打开官方搜索" not in lib_src
       and "番茄畅听" in aggregate)
+check("search source: only directly searchable, fanqie removed+noted",
+      "SearchSource.fanqie,\n    SearchSource.douyinJingxuan" not in aggregate
+      and "removed from this list" in aggregate
+      and "Revisit and re-add" in aggregate
+      and "搜索来源取舍备注" in read("docs/aggregation-plan.md"))
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",

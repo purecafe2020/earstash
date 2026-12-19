@@ -4,7 +4,7 @@ import '../core/aggregate.dart';
 import '../core/i18n.dart';
 
 /// Source picker sitting at the right end of the search box:
-/// 聚合 / B站 / 小宇宙 / 云听 / 番茄畅听 … (domestic) or
+/// 聚合 / B站 / 小宇宙 / 云听 / 抖音精选 … (domestic) or
 /// All / YouTube / Spotify / Apple Podcasts … (overseas).
 /// The user sees exactly which source will be searched.
 class SearchSourceDropdown extends StatelessWidget {

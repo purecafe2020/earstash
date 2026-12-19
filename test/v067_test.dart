@@ -15,7 +15,12 @@ void main() {
     expect(domestic.first, SearchSource.aggregate);
     expect(
       domestic.map((s) => searchSourceLabel(s, zh: true)),
-      containsAll(['聚合', 'B站', '小宇宙', '云听', '番茄畅听']),
+      containsAll(['聚合', 'B站', '小宇宙', '云听', '抖音精选']),
+    );
+    // 番茄畅听 is not directly searchable: removed from dropdown.
+    expect(
+      domestic.map((s) => searchSourceLabel(s, zh: true)),
+      isNot(contains('番茄畅听')),
     );
     final overseas = searchSourceOptions(RegionMode.overseas);
     expect(overseas.first, SearchSource.aggregate);
@@ -28,16 +33,16 @@ void main() {
       searchSourceFrom('youtube', RegionMode.domestic),
       SearchSource.aggregate,
     );
+    // Stored/synced fanqie selection falls back to aggregate.
     expect(
       searchSourceFrom('fanqie', RegionMode.domestic),
-      SearchSource.fanqie,
+      SearchSource.aggregate,
     );
   });
 
   test('collect-only sources: no official search, never parse', () {
     for (final s in [
       SearchSource.yunting,
-      SearchSource.fanqie,
       SearchSource.douyinJingxuan,
       SearchSource.spotify,
     ]) {
@@ -84,11 +89,11 @@ void main() {
 
   test('source remembered per region and synced', () {
     final a = Store()
-      ..setSearchSource(RegionMode.domestic, SearchSource.fanqie)
+      ..setSearchSource(RegionMode.domestic, SearchSource.douyinJingxuan)
       ..setSearchSource(RegionMode.overseas, SearchSource.spotify);
     final b = Store();
     SyncBundle.mergeInto(b, SyncBundle.decode(SyncBundle.encode(a)));
-    expect(b.searchSourceFor(RegionMode.domestic), SearchSource.fanqie);
+    expect(b.searchSourceFor(RegionMode.domestic), SearchSource.douyinJingxuan);
     expect(b.searchSourceFor(RegionMode.overseas), SearchSource.spotify);
   });
 
@@ -148,7 +153,7 @@ void main() {
     await tester.tap(find.text('聚合'));
     await tester.pumpAndSettle();
     expect(find.text('小宇宙'), findsOneWidget);
-    expect(find.text('番茄畅听'), findsOneWidget);
+    expect(find.text('番茄畅听'), findsNothing);
     await tester.tap(find.text('B站').last);
     await tester.pumpAndSettle();
     expect(find.text('Bili Result'), findsOneWidget);
@@ -159,7 +164,7 @@ void main() {
       SearchSource.bilibili,
     );
 
-    await tester.pumpWidget(page(SearchSource.fanqie));
+    await tester.pumpWidget(page(SearchSource.douyinJingxuan));
     await tester.pumpAndSettle();
     expect(find.text('打开官方搜索'), findsNothing);
     expect(find.text('粘贴链接收藏'), findsOneWidget);

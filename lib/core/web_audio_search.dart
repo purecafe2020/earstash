@@ -5,15 +5,17 @@ import 'package:http/http.dart' as http;
 import 'aggregate.dart';
 
 /// Web audio search via DuckDuckGo Lite (no Baidu/Bing, no key):
-/// closed platforms （云听/番茄畅听/抖音精选/Spotify) expose no
-/// compliant public search API, but their public content pages are
-/// indexed. We query keyword + platform hint, keep only results
-/// on the platform's own content domains/paths, and the user
-/// collects them (official playback) — nothing is parsed or
-/// bypassed. Verified 2026-12-20: Spotify show pages, 抖音精选
+/// closed platforms （云听/抖音精选/Spotify) expose no compliant
+/// public search API, but their public content pages are indexed.
+/// We query keyword + platform hint, keep only results on the
+/// platform's own content domains/paths, and the user collects
+/// them (official playback) — nothing is parsed or bypassed.
+/// Verified 2026-12-20: Spotify show pages, 抖音精选
 /// jingxuan.douyin.com/m/video, 云听 ytweb.radio.cn album pages
-/// return real results; 番茄畅听 content pages are barely indexed,
-/// so it may honestly return none (paste-collect remains).
+/// return real results. NOTE: 番茄畅听 content pages are barely
+/// indexed, so it was removed as a search source (2026-12-20);
+/// revisit when an official public search/API appears or its
+/// indexing verifiably improves. Hub paste-collect remains.
 class WebAudioResult {
   const WebAudioResult({required this.title, required this.url});
   final String title;
@@ -40,13 +42,6 @@ class WebAudioSearch {
           (u.path.contains('albumDetail') ||
               u.path.contains('program') ||
               u.query.contains('columnId')),
-    ),
-    SearchSource.fanqie => (
-      '番茄畅听',
-      (u) =>
-          u.host.contains('fanqie') ||
-          u.host.contains('changting') ||
-          u.host == 'com.xs.fm',
     ),
     _ => null,
   };

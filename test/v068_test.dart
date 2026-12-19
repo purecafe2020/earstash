@@ -16,7 +16,7 @@ void main() {
     final dy = WebAudioSearch.parse(html, SearchSource.douyinJingxuan);
     expect(dy.length, 1);
     expect(dy.first.title, '精选视频');
-    expect(WebAudioSearch.supports(SearchSource.fanqie), isTrue);
+    expect(WebAudioSearch.supports(SearchSource.fanqie), isFalse);
     expect(WebAudioSearch.supports(SearchSource.bilibili), isFalse);
   });
   test('librivox parse carries rss feed', () {

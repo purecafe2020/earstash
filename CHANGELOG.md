@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- Search: 云听/番茄畅听/抖音精选/Spotify have no compliant public
-  search route, so the official-search jump card is removed;
-  those sources are collect-only (paste share link to collect,
-  open officially from the collection). No faked in-app search.
+- Search: only directly searchable sources stay in the dropdown
+  (public API/directory or DuckDuckGo-indexed official pages:
+  云听/抖音精选/Spotify). 番茄畅听 removed as a search source —
+  no public search route and barely indexed; hub paste-collect
+  remains, revisit when solvable. Overseas audited the same way
+  (all searchable, none removed). No official-search jump card,
+  no faked in-app search.
 
 - Dark theme redesigned softer slate ladder (bg #2C2E35, panel
   #363943, panel2 #414551): #1E1F22 still read too black. Text/muted

@@ -128,6 +128,20 @@ enum SearchSource {
 
 /// Dropdown options per region logic. Domestic leads with the
 /// Chinese audio platforms; overseas with the full stack.
+///
+/// Only directly searchable sources belong here (public API /
+/// directory, or DuckDuckGo-indexed official content pages —
+/// see web_audio_search.dart). NOTE (2026-12-20): 番茄畅听 was
+/// removed from this list: it has no compliant public search
+/// route and DuckDuckGo barely indexes its content pages, so
+/// in-app search would mostly return nothing. Hub paste-collect
+/// + official playback remains. Revisit and re-add only when an
+/// official public search/API appears or indexing verifiably
+/// improves (re-test with real queries first). Same rule was
+/// applied overseas: YouTube/Apple Podcasts/Podcasts/Audiobooks
+/// search directly and Spotify is DuckDuckGo-searchable, so no
+/// overseas source was removed; apply the same rule to any
+/// future source in either region.
 List<SearchSource> searchSourceOptions(RegionMode mode) => switch (mode) {
   RegionMode.domestic => const [
     SearchSource.aggregate,
@@ -135,7 +149,6 @@ List<SearchSource> searchSourceOptions(RegionMode mode) => switch (mode) {
     SearchSource.xiaoyuzhou,
     SearchSource.ximalaya,
     SearchSource.yunting,
-    SearchSource.fanqie,
     SearchSource.douyinJingxuan,
   ],
   RegionMode.overseas => const [
@@ -184,15 +197,17 @@ AggregateSection? searchSourceSection(SearchSource source) => switch (source) {
   _ => null,
 };
 
-/// Closed platforms with no compliant public search route
-/// （云听/番茄畅听/抖音精选/Spotify: signed/private APIs or
-/// credential-gated catalogs only). Selecting them does NOT
-/// fake in-app search and does NOT jump to official search:
-/// the user pastes a share link here to collect it, then opens
-/// it officially from the collection. Never parsed.
+/// Closed platforms with no compliant public search API
+/// （云听/抖音精选/Spotify: signed/private APIs or
+/// credential-gated catalogs only) that are still directly
+/// searchable via DuckDuckGo-indexed official content pages.
+/// Selecting them searches those pages in-app; results collect
+/// and open officially, never parsed, no official-search jump.
+/// 番茄畅听 is intentionally absent (see searchSourceOptions
+/// note): not searchable even via DuckDuckGo, so it is not a
+/// search source until that changes.
 bool searchSourceCollectOnly(SearchSource source) => switch (source) {
   SearchSource.yunting ||
-  SearchSource.fanqie ||
   SearchSource.douyinJingxuan ||
   SearchSource.spotify => true,
   _ => false,

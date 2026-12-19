@@ -45,14 +45,26 @@ class Store extends ChangeNotifier {
   SearchSource domesticSearchSource = SearchSource.aggregate;
   SearchSource overseasSearchSource = SearchSource.aggregate;
 
-  SearchSource searchSourceFor(RegionMode mode) =>
-      mode == RegionMode.domestic ? domesticSearchSource : overseasSearchSource;
+  SearchSource searchSourceFor(RegionMode mode) {
+    final source = mode == RegionMode.domestic
+        ? domesticSearchSource
+        : overseasSearchSource;
+    // A source removed from the dropdown (e.g. 番茄畅听, not
+    // directly searchable) falls back to aggregate instead of
+    // leaving the dropdown with an unlisted value.
+    return searchSourceOptions(mode).contains(source)
+        ? source
+        : SearchSource.aggregate;
+  }
 
   void setSearchSource(RegionMode mode, SearchSource source) {
+    final value = searchSourceOptions(mode).contains(source)
+        ? source
+        : SearchSource.aggregate;
     if (mode == RegionMode.domestic) {
-      domesticSearchSource = source;
+      domesticSearchSource = value;
     } else {
-      overseasSearchSource = source;
+      overseasSearchSource = value;
     }
   }
 

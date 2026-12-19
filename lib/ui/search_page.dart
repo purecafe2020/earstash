@@ -21,10 +21,10 @@ import 'share_actions.dart';
 
 /// Aggregate search: ONE box for keyword / link / RSS, with a
 /// source dropdown at its right end （聚合/B站/小宇宙/云听/
-/// 番茄畅听… domestic; All/YouTube/Spotify/Apple Podcasts…
+/// 抖音精选… domestic; All/YouTube/Spotify/Apple Podcasts…
 /// overseas). 聚合 searches every audio source in parallel with
 /// region ordering; a picked source scopes the search to it.
-/// Closed platforms （云听/番茄畅听/抖音精选/Spotify) have no
+/// Closed platforms （云听/抖音精选/Spotify) have no
 /// public search API: DuckDuckGo web search filtered to their
 /// own content pages, tap to collect; paste-collect as fallback. Links resolve, feeds
 /// subscribe, collect-only platforms collect.
