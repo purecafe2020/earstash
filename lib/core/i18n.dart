@@ -272,7 +272,7 @@ class L {
       'reject_non_audio': '这不是有声资源，Earstash 只收能听的内容。',
       'collected_official': '已收藏，点开官方播放',
       'search_source': '搜索来源',
-      'source_collect_note': '{source} 不支持站内搜索：把分享链接粘贴到上面的框里即可收藏，收藏后点开官方播放。',
+      'source_collect_note': '{source} 无公开搜索接口：以下为 DuckDuckGo 网页搜索到的官方内容页，点选收藏、官方播放；也可粘贴分享链接收藏。',
       'source_paste_collect': '粘贴链接收藏',
     },
     'en': {
@@ -555,7 +555,7 @@ class L {
           'Not audio. Earstash only collects what you can hear.',
       'collected_official': 'Collected; tap to open officially',
       'search_source': 'Search source',
-      'source_collect_note': '{source} has no in-app search: paste a share link in the box above to collect it, then open it officially from your collection.',
+      'source_collect_note': '{source} has no public search API: DuckDuckGo web results on its own pages below — tap to collect, plays officially. Pasting a share link also works.',
       'source_paste_collect': 'Paste link to collect',
     },
   };

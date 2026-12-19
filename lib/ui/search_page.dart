@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/open_library.dart';
 import '../core/podcast_search.dart';
 import '../core/video_search.dart';
+import '../core/web_audio_search.dart';
 import '../main.dart';
 import 'cache_actions.dart';
 import 'pages.dart';
@@ -24,8 +25,8 @@ import 'share_actions.dart';
 /// overseas). 聚合 searches every audio source in parallel with
 /// region ordering; a picked source scopes the search to it.
 /// Closed platforms （云听/番茄畅听/抖音精选/Spotify) have no
-/// compliant public search route: no official-search jump card,
-/// just paste a share link to collect. Links resolve, feeds
+/// public search API: DuckDuckGo web search filtered to their
+/// own content pages, tap to collect; paste-collect as fallback. Links resolve, feeds
 /// subscribe, collect-only platforms collect.
 enum DiscoverSource { all, bilibili, youtube }
 
@@ -110,6 +111,8 @@ class _SearchPageState extends State<SearchPage> {
   String? _biliError;
   String? _ytError;
   bool _searched = false;
+  List<WebAudioResult> _web = const [];
+  bool _webBusy = false;
   int _gen = 0;
 
   List<String> get _history {
@@ -231,10 +234,24 @@ class _SearchPageState extends State<SearchPage> {
       _bili = const [];
       _yt = const [];
       _busy = wants(AggregateSection.podcast);
+      _web = const [];
+      _webBusy = searchSourceCollectOnly(_source);
       _biliBusy = wants(AggregateSection.bilibili);
       _ytBusy = wants(AggregateSection.youtube);
     });
-    if (searchSourceCollectOnly(_source)) return;
+    if (searchSourceCollectOnly(_source)) {
+      // Closed platform, no public search API: DuckDuckGo web
+      // search filtered to its own content pages (collect only).
+      try {
+        final r = await WebAudioSearch.search(q, _source);
+        if (live()) setState(() => _web = r);
+      } catch (_) {
+        if (live()) setState(() => _web = const []);
+      } finally {
+        if (live()) setState(() => _webBusy = false);
+      }
+      return;
+    }
 
     Future<void> bili() async {
       try {
@@ -725,6 +742,31 @@ class _SearchPageState extends State<SearchPage> {
         L.t('source_collect_note').replaceAll('{source}', label),
         style: Theme.of(context).textTheme.bodySmall,
       ),
+      const SizedBox(height: 12),
+      if (_webBusy) const LinearProgressIndicator(),
+      for (final r in _web)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.bookmark_add_outlined),
+          title: Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text('$label · DuckDuckGo'),
+          onTap: () async {
+            final platform = searchSourceIntendedPlatform(_source);
+            store.collections.removeWhere((e) => e.url == r.url);
+            store.collections.insert(
+              0,
+              CollectionItem(
+                id: 'col:${r.url}',
+                title: r.title,
+                url: r.url,
+                platform: platform ?? HubPlatform.other,
+                addedAt: DateTime.now(),
+              ),
+            );
+            await store.save();
+            if (mounted) snack(context, L.t('collected_official'));
+          },
+        ),
       const SizedBox(height: 12),
       OutlinedButton.icon(
         icon: const Icon(Icons.content_paste, size: 18),

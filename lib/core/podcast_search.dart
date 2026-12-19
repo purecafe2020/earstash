@@ -50,9 +50,9 @@ class PodcastSearch {
   static const _perCountryLimit = 60;
   static const pageSize = 20;
 
-  static List<String> countriesFor({required bool zh}) =>
-      zh ? const ['CN', 'US', 'HK', 'TW', 'SG', 'JP', 'GB', 'AU']
-          : const ['US', 'GB', 'AU', 'CA', 'DE', 'JP'];
+  static List<String> countriesFor({required bool zh}) => zh
+      ? const ['CN', 'US', 'HK', 'TW', 'SG', 'JP', 'GB', 'AU']
+      : const ['US', 'GB', 'AU', 'CA', 'DE', 'JP'];
 
   static Uri searchUri(
     String term, {
@@ -111,8 +111,8 @@ class PodcastSearch {
   static Uri gpodderUri(String term) =>
       Uri.https('gpodder.net', '/search.json', {'q': term.trim()});
 
-  static Uri fyydUri(String term) => Uri.https(
-      'api.fyyd.de', '/0.2/search/podcast', {'title': term.trim()});
+  static Uri fyydUri(String term) =>
+      Uri.https('api.fyyd.de', '/0.2/search/podcast', {'title': term.trim()});
 
   /// gpodder.net public directory search (no key).
   static List<PodcastSearchResult> parseGpodder(String body) {
@@ -124,13 +124,15 @@ class PodcastSearch {
       if (r is! Map) continue;
       final feed = (r['url'] as String?)?.trim() ?? '';
       if (!feed.startsWith('http') || !seen.add(_feedKey(feed))) continue;
-      out.add(PodcastSearchResult(
-        title: (r['title'] as String?) ?? feed,
-        author: (r['author'] as String?) ?? '',
-        feedUrl: feed,
-        artwork: r['logo_url'] as String?,
-        source: 'gpodder',
-      ));
+      out.add(
+        PodcastSearchResult(
+          title: (r['title'] as String?) ?? feed,
+          author: (r['author'] as String?) ?? '',
+          feedUrl: feed,
+          artwork: r['logo_url'] as String?,
+          source: 'gpodder',
+        ),
+      );
     }
     return out;
   }
@@ -145,14 +147,58 @@ class PodcastSearch {
       if (r is! Map) continue;
       final feed = (r['xmlURL'] as String?)?.trim() ?? '';
       if (!feed.startsWith('http') || !seen.add(_feedKey(feed))) continue;
-      out.add(PodcastSearchResult(
-        title: (r['title'] as String?) ?? feed,
-        author: (r['author'] as String?) ?? '',
-        feedUrl: feed,
-        artwork: (r['imgURL'] as String?) ?? (r['thumbImageURL'] as String?),
-        source: 'fyyd',
-        language: r['language'] as String?,
-      ));
+      out.add(
+        PodcastSearchResult(
+          title: (r['title'] as String?) ?? feed,
+          author: (r['author'] as String?) ?? '',
+          feedUrl: feed,
+          artwork: (r['imgURL'] as String?) ?? (r['thumbImageURL'] as String?),
+          source: 'fyyd',
+          language: r['language'] as String?,
+        ),
+      );
+    }
+    return out;
+  }
+
+  static Uri librivoxUri(String term) => Uri.https(
+    'librivox.org',
+    '/api/feed/audiobooks/',
+    {'title': term.trim(), 'format': 'json', 'limit': '20'},
+  );
+
+  /// LibriVox public audiobook API (no key): rows carry url_rss,
+  /// a real public feed, so results subscribe/play like podcasts.
+  /// Verified 2026-12-20 (Pride and Prejudice -> librivox.org/rss/253).
+  static List<PodcastSearchResult> parseLibrivox(String body) {
+    final j = jsonDecode(body);
+    if (j is! Map || j['books'] is! List) return const [];
+    final seen = <String>{};
+    final out = <PodcastSearchResult>[];
+    for (final r in j['books'] as List) {
+      if (r is! Map) continue;
+      final feed = (r['url_rss'] as String?)?.trim() ?? '';
+      if (!feed.startsWith('http') || !seen.add(_feedKey(feed))) continue;
+      final authors = r['authors'];
+      out.add(
+        PodcastSearchResult(
+          title: (r['title'] as String?) ?? feed,
+          author: authors is List
+              ? authors
+                    .whereType<Map>()
+                    .map(
+                      (a) => '${a['first_name'] ?? ''} ${a['last_name'] ?? ''}'
+                          .trim(),
+                    )
+                    .where((a) => a.isNotEmpty)
+                    .join(', ')
+              : '',
+          feedUrl: feed,
+          source: 'LibriVox',
+          episodeCount: int.tryParse('${r['num_sections'] ?? ''}'),
+          language: r['language'] as String?,
+        ),
+      );
     }
     return out;
   }
@@ -200,18 +246,21 @@ class PodcastSearch {
     // retry contributes nothing instead of failing the whole search.
     final groups = await Future.wait([
       for (final country in countries)
-        _searchCountry(term, country, fetch, retryDelay)
-            .then<List<PodcastSearchResult>?>((r) => r)
-            .catchError((_) => null),
+        _searchCountry(
+          term,
+          country,
+          fetch,
+          retryDelay,
+        ).then<List<PodcastSearchResult>?>((r) => r).catchError((_) => null),
     ]);
     // Extra public directories in parallel; failure = empty group.
     Future<List<PodcastSearchResult>?> extra(
-        Uri uri, List<PodcastSearchResult> Function(String) parse) async {
+      Uri uri,
+      List<PodcastSearchResult> Function(String) parse,
+    ) async {
       try {
         final res = await fetch(uri);
-        return res.statusCode == 200
-            ? parse(utf8.decode(res.bodyBytes))
-            : null;
+        return res.statusCode == 200 ? parse(utf8.decode(res.bodyBytes)) : null;
       } catch (_) {
         return null;
       }
@@ -220,6 +269,7 @@ class PodcastSearch {
     final extras = await Future.wait([
       extra(gpodderUri(term), parseGpodder),
       extra(fyydUri(term), parseFyyd),
+      extra(librivoxUri(term), parseLibrivox),
     ]);
     final all = [...groups, ...extras];
     if (all.every((g) => g == null)) {
@@ -270,5 +320,23 @@ bool looksLikeSearchPhrase(String input) {
 
 /// One-tap browse queries: content beyond exact-title search,
 /// esp. novels/audiobooks (not a pure-podcast app).
-const browseQueriesZh = ['有声小说', '有声书', '悬疑小说', '武侠', '历史故事', '相声评书', '儿童故事', '科幻小说', '言情小说', '名著朗读'];
-const browseQueriesEn = ['audiobook', 'classic novel', 'mystery story', 'science fiction', 'history', 'comedy'];
+const browseQueriesZh = [
+  '有声小说',
+  '有声书',
+  '悬疑小说',
+  '武侠',
+  '历史故事',
+  '相声评书',
+  '儿童故事',
+  '科幻小说',
+  '言情小说',
+  '名著朗读',
+];
+const browseQueriesEn = [
+  'audiobook',
+  'classic novel',
+  'mystery story',
+  'science fiction',
+  'history',
+  'comedy',
+];
