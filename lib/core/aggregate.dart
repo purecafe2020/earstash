@@ -106,3 +106,137 @@ AggregateInput classifyAggregateInput(
     platform: decision.platform,
   );
 }
+
+/// Source chosen in the dropdown at the right end of the search
+/// box. Default is [aggregate] (search everything, region order);
+/// picking a source scopes the search so the user can see exactly
+/// where results come from — no vague "想听" guessing.
+enum SearchSource {
+  aggregate,
+  bilibili,
+  xiaoyuzhou,
+  ximalaya,
+  yunting,
+  fanqie,
+  douyinJingxuan,
+  youtube,
+  spotify,
+  applePodcasts,
+  podcast,
+  openLibrary,
+}
+
+/// Dropdown options per region logic. Domestic leads with the
+/// Chinese audio platforms; overseas with the full stack.
+List<SearchSource> searchSourceOptions(RegionMode mode) => switch (mode) {
+  RegionMode.domestic => const [
+    SearchSource.aggregate,
+    SearchSource.bilibili,
+    SearchSource.xiaoyuzhou,
+    SearchSource.ximalaya,
+    SearchSource.yunting,
+    SearchSource.fanqie,
+    SearchSource.douyinJingxuan,
+  ],
+  RegionMode.overseas => const [
+    SearchSource.aggregate,
+    SearchSource.youtube,
+    SearchSource.spotify,
+    SearchSource.applePodcasts,
+    SearchSource.podcast,
+    SearchSource.openLibrary,
+  ],
+};
+
+SearchSource searchSourceFrom(String? value, RegionMode mode) {
+  for (final s in searchSourceOptions(mode)) {
+    if (s.name == value) return s;
+  }
+  return SearchSource.aggregate;
+}
+
+String searchSourceLabel(SearchSource source, {required bool zh}) =>
+    switch (source) {
+      SearchSource.aggregate => zh ? '聚合' : 'All',
+      SearchSource.bilibili => zh ? 'B站' : 'Bilibili',
+      SearchSource.xiaoyuzhou => '小宇宙',
+      SearchSource.ximalaya => '喜马拉雅',
+      SearchSource.yunting => '云听',
+      SearchSource.fanqie => '番茄畅听',
+      SearchSource.douyinJingxuan => '抖音精选',
+      SearchSource.youtube => 'YouTube',
+      SearchSource.spotify => 'Spotify',
+      SearchSource.applePodcasts => 'Apple Podcasts',
+      SearchSource.podcast => zh ? '播客目录' : 'Podcasts',
+      SearchSource.openLibrary => zh ? '有声书库' : 'Audiobooks',
+    };
+
+/// In-app result section for a source; null for aggregate (all
+/// sections) and for official-only sources.
+AggregateSection? searchSourceSection(SearchSource source) => switch (source) {
+  SearchSource.bilibili => AggregateSection.bilibili,
+  SearchSource.youtube => AggregateSection.youtube,
+  SearchSource.xiaoyuzhou ||
+  SearchSource.ximalaya ||
+  SearchSource.applePodcasts ||
+  SearchSource.podcast => AggregateSection.podcast,
+  SearchSource.openLibrary => AggregateSection.openLibrary,
+  _ => null,
+};
+
+/// Closed platforms with no public search API: selecting them
+/// searches on the official site/app, then the user shares the
+/// link back to collect. Never parsed, never faked as in-app.
+bool searchSourceOfficialOnly(SearchSource source) => switch (source) {
+  SearchSource.yunting ||
+  SearchSource.fanqie ||
+  SearchSource.douyinJingxuan ||
+  SearchSource.spotify => true,
+  _ => false,
+};
+
+String searchSourceOfficialUrl(SearchSource source, String query) {
+  final q = Uri.encodeComponent(query.trim());
+  return switch (source) {
+    SearchSource.spotify => 'https://open.spotify.com/search/$q',
+    SearchSource.yunting => 'https://www.radio.cn/',
+    SearchSource.fanqie => 'https://fanqienovel.com/',
+    SearchSource.douyinJingxuan => 'https://www.douyin.com/',
+    _ => '',
+  };
+}
+
+/// Hub platform a pasted link belongs to when this source is
+/// selected, so e.g. a Douyin link pasted under 抖音精选 collects
+/// as 精选 while the same link under 聚合 is rejected as general.
+HubPlatform? searchSourceIntendedPlatform(SearchSource source) =>
+    switch (source) {
+      SearchSource.bilibili => HubPlatform.bilibili,
+      SearchSource.xiaoyuzhou => HubPlatform.xiaoyuzhou,
+      SearchSource.ximalaya => HubPlatform.ximalaya,
+      SearchSource.yunting => HubPlatform.yunting,
+      SearchSource.fanqie => HubPlatform.fanqie,
+      SearchSource.douyinJingxuan => HubPlatform.douyinJingxuan,
+      SearchSource.youtube => HubPlatform.youtube,
+      SearchSource.spotify => HubPlatform.spotify,
+      SearchSource.applePodcasts => HubPlatform.apple,
+      _ => null,
+    };
+
+/// Podcast-directory rows are narrowed to the picked source by
+/// feed host / directory name.
+bool podcastResultMatchesSource(
+  SearchSource source, {
+  required String feedUrl,
+  required String resultSource,
+}) {
+  final host = Uri.tryParse(feedUrl)?.host.toLowerCase() ?? '';
+  return switch (source) {
+    SearchSource.xiaoyuzhou =>
+      host.contains('xyzfm') || host.contains('xiaoyuzhoufm'),
+    SearchSource.ximalaya =>
+      host.contains('ximalaya') || host.contains('xmcdn'),
+    SearchSource.applePodcasts => resultSource == 'Apple Podcasts',
+    _ => true,
+  };
+}

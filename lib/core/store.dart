@@ -40,6 +40,22 @@ class Store extends ChangeNotifier {
   // Default follows UI language once; user choice persists and
   // is never inferred from IP (travel/proxy would misclassify).
   RegionMode regionMode = RegionMode.domestic;
+  // Search-box source dropdown, remembered per region (domestic
+  // B站 vs overseas YouTube must not overwrite each other).
+  SearchSource domesticSearchSource = SearchSource.aggregate;
+  SearchSource overseasSearchSource = SearchSource.aggregate;
+
+  SearchSource searchSourceFor(RegionMode mode) =>
+      mode == RegionMode.domestic ? domesticSearchSource : overseasSearchSource;
+
+  void setSearchSource(RegionMode mode, SearchSource source) {
+    if (mode == RegionMode.domestic) {
+      domesticSearchSource = source;
+    } else {
+      overseasSearchSource = source;
+    }
+  }
+
   // User-chosen offline cache folder; null = app documents
   // /earstash-cache. Device-local path, excluded from sync.
   String? cacheDir;
@@ -127,6 +143,14 @@ class Store extends ChangeNotifier {
           zh: language == 'zh',
         );
         cacheDir = j['cacheDir'] as String?;
+        domesticSearchSource = searchSourceFrom(
+          j['domesticSearchSource'] as String?,
+          RegionMode.domestic,
+        );
+        overseasSearchSource = searchSourceFrom(
+          j['overseasSearchSource'] as String?,
+          RegionMode.overseas,
+        );
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -213,6 +237,8 @@ class Store extends ChangeNotifier {
       'autoContinueFeatured': autoContinueFeatured,
       'searchHistory': searchHistory,
       'regionMode': regionMode.name,
+      'domesticSearchSource': domesticSearchSource.name,
+      'overseasSearchSource': overseasSearchSource.name,
       'cacheDir': cacheDir,
       'subtitleCache': subtitleCache.map(
         (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),

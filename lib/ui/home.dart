@@ -31,6 +31,7 @@ import 'playlist_page.dart';
 import 'share_actions.dart';
 import 'player_page.dart';
 import 'search_page.dart';
+import 'search_source_dropdown.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -252,13 +253,20 @@ class _HomeTabState extends State<_HomeTab> {
   Future<void> _go() async {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
-    final classified = classifyAggregateInput(input);
+    final source = store.searchSourceFor(store.regionMode);
+    final classified = classifyAggregateInput(
+      input,
+      intendedPlatform: searchSourceIntendedPlatform(source),
+    );
     switch (classified.kind) {
       case AggregateInputKind.keyword:
         _recordSearch(input);
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => SearchPage(initialQuery: input)),
+          MaterialPageRoute(
+            builder: (_) =>
+                SearchPage(initialQuery: input, initialSearchSource: source),
+          ),
         );
         return;
       case AggregateInputKind.rejected:
@@ -717,10 +725,18 @@ class _HomeTabState extends State<_HomeTab> {
                 label: Text(q),
                 onPressed: () {
                   _recordSearch(q);
+                  final chipSource = store.regionMode == RegionMode.domestic
+                      ? SearchSource.bilibili
+                      : SearchSource.youtube;
+                  store.setSearchSource(store.regionMode, chipSource);
+                  store.save();
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => SearchPage(initialQuery: q),
+                      builder: (_) => SearchPage(
+                        initialQuery: q,
+                        initialSearchSource: chipSource,
+                      ),
                     ),
                   );
                 },
@@ -737,13 +753,28 @@ class _HomeTabState extends State<_HomeTab> {
                 decoration: InputDecoration(
                   hintText: L.t('aggregate_hint'),
                   isDense: true,
-                  suffixIcon: _ctrl.text.isEmpty
-                      ? null
-                      : IconButton(
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_ctrl.text.isNotEmpty)
+                        IconButton(
                           icon: const Icon(Icons.clear, size: 18),
                           tooltip: L.t('clear'),
                           onPressed: () => _ctrl.clear(),
                         ),
+                      SearchSourceDropdown(
+                        region: store.regionMode,
+                        value: store.searchSourceFor(store.regionMode),
+                        onChanged: (v) {
+                          setState(
+                            () => store.setSearchSource(store.regionMode, v),
+                          );
+                          store.save();
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
                   ),

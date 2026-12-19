@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/aggregate.dart';
 import '../core/discovery.dart';
@@ -14,14 +16,17 @@ import '../main.dart';
 import 'cache_actions.dart';
 import 'pages.dart';
 import 'player_page.dart';
+import 'search_source_dropdown.dart';
 import 'share_actions.dart';
 
-/// Aggregate search: ONE box for keyword / link / RSS. Keywords
-/// search every audio source in parallel; section order follows
-/// the manual domestic/overseas logic. Chips only filter the
-/// already-fetched aggregate results — the user never has to pick
-/// a platform before searching. Links resolve, feeds subscribe,
-/// collect-only platforms （番茄畅听/抖音精选/…) collect + jump.
+/// Aggregate search: ONE box for keyword / link / RSS, with a
+/// source dropdown at its right end （聚合/B站/小宇宙/云听/
+/// 番茄畅听… domestic; All/YouTube/Spotify/Apple Podcasts…
+/// overseas). 聚合 searches every audio source in parallel with
+/// region ordering; a picked source scopes the search to it.
+/// Closed platforms （云听/番茄畅听/抖音精选/Spotify) honestly
+/// search officially, then collect the shared link. Links
+/// resolve, feeds subscribe, collect-only platforms collect.
 enum DiscoverSource { all, bilibili, youtube }
 
 typedef PodcastFetcher = Future<List<PodcastSearchResult>> Function(String q);
@@ -33,6 +38,7 @@ class SearchPage extends StatefulWidget {
     super.key,
     required this.initialQuery,
     this.initialSource = DiscoverSource.all,
+    this.initialSearchSource,
     this.podcastFetcher,
     this.bilibiliFetcher,
     this.youtubeFetcher,
@@ -43,6 +49,10 @@ class SearchPage extends StatefulWidget {
 
   /// Legacy entry hint, now only the initial result filter.
   final DiscoverSource initialSource;
+
+  /// Source picked in the home search-box dropdown; null = the
+  /// remembered source for the current region.
+  final SearchSource? initialSearchSource;
   final PodcastFetcher? podcastFetcher;
   final VideoFetcher? bilibiliFetcher;
   final VideoFetcher? youtubeFetcher;
@@ -66,11 +76,31 @@ class _SearchPageState extends State<SearchPage> {
   List<VideoResult> _yt = const [];
   String? _busyVideo;
   String? _busyCache;
-  late AggregateSection? _filter = switch (widget.initialSource) {
-    DiscoverSource.bilibili => AggregateSection.bilibili,
-    DiscoverSource.youtube => AggregateSection.youtube,
-    DiscoverSource.all => null,
-  };
+  late SearchSource _source =
+      widget.initialSearchSource ??
+      switch (widget.initialSource) {
+        DiscoverSource.bilibili => SearchSource.bilibili,
+        DiscoverSource.youtube => SearchSource.youtube,
+        DiscoverSource.all => _storedSource(),
+      };
+
+  SearchSource _storedSource() {
+    try {
+      return store.searchSourceFor(store.regionMode);
+    } catch (_) {
+      return SearchSource.aggregate;
+    }
+  }
+
+  void _setSource(SearchSource source) {
+    setState(() => _source = source);
+    try {
+      store.setSearchSource(_region, source);
+      store.save();
+    } catch (_) {}
+    if (_ctrl.text.trim().isNotEmpty) _search();
+  }
+
   int _biliPage = 1;
   bool _biliHasMore = false;
   String? _ytNext;
@@ -170,7 +200,10 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _search() async {
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
-    final classified = classifyAggregateInput(q);
+    final classified = classifyAggregateInput(
+      q,
+      intendedPlatform: searchSourceIntendedPlatform(_source),
+    );
     if (classified.kind != AggregateInputKind.keyword) {
       await _handleNonKeyword(classified);
       return;
@@ -181,6 +214,12 @@ class _SearchPageState extends State<SearchPage> {
     } catch (_) {}
     final gen = ++_gen;
     bool live() => mounted && gen == _gen;
+    // A picked source fetches only its own section; 聚合 fetches
+    // all. Official-only sources fetch nothing — the official
+    // search card below explains and jumps.
+    final section = searchSourceSection(_source);
+    bool wants(AggregateSection s) =>
+        _source == SearchSource.aggregate || section == s;
     setState(() {
       _searched = true;
       _error = null;
@@ -191,10 +230,11 @@ class _SearchPageState extends State<SearchPage> {
       _books = const [];
       _bili = const [];
       _yt = const [];
-      _busy = true;
-      _biliBusy = true;
-      _ytBusy = true;
+      _busy = wants(AggregateSection.podcast);
+      _biliBusy = wants(AggregateSection.bilibili);
+      _ytBusy = wants(AggregateSection.youtube);
     });
+    if (searchSourceOfficialOnly(_source)) return;
 
     Future<void> bili() async {
       try {
@@ -240,28 +280,30 @@ class _SearchPageState extends State<SearchPage> {
     }
 
     await Future.wait([
-      bili(),
-      yt(),
-      () async {
-        try {
-          final r =
-              await (widget.podcastFetcher ??
-                  ((q) => PodcastSearch.search(q, zh: L.isZh)))(q);
-          if (live()) setState(() => _results = r);
-        } catch (e) {
-          if (live()) setState(() => _error = '$e');
-        } finally {
-          if (live()) setState(() => _busy = false);
-        }
-      }(),
-      () async {
-        try {
-          final b = await (widget.bookFetcher ?? OpenLibrary.search)(q);
-          if (live()) setState(() => _books = b);
-        } catch (_) {
-          if (live()) setState(() => _books = const []);
-        }
-      }(),
+      if (wants(AggregateSection.bilibili)) bili(),
+      if (wants(AggregateSection.youtube)) yt(),
+      if (wants(AggregateSection.podcast))
+        () async {
+          try {
+            final r =
+                await (widget.podcastFetcher ??
+                    ((q) => PodcastSearch.search(q, zh: L.isZh)))(q);
+            if (live()) setState(() => _results = r);
+          } catch (e) {
+            if (live()) setState(() => _error = '$e');
+          } finally {
+            if (live()) setState(() => _busy = false);
+          }
+        }(),
+      if (wants(AggregateSection.openLibrary))
+        () async {
+          try {
+            final b = await (widget.bookFetcher ?? OpenLibrary.search)(q);
+            if (live()) setState(() => _books = b);
+          } catch (_) {
+            if (live()) setState(() => _books = const []);
+          }
+        }(),
     ]);
   }
 
@@ -503,15 +545,26 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   List<Widget> _podcastSection() {
+    final scoped = _results
+        .where(
+          (r) => podcastResultMatchesSource(
+            _source,
+            feedUrl: r.feedUrl,
+            resultSource: r.source,
+          ),
+        )
+        .toList();
     final results = _type == null
-        ? _results
-        : _results
+        ? scoped
+        : scoped
               .where((r) => typeKeyOf(title: r.title, genre: r.genre) == _type)
               .toList();
     return [
       const SizedBox(height: 20),
       Text(
-        L.t('filter_podcast'),
+        _source == SearchSource.aggregate
+            ? L.t('filter_podcast')
+            : searchSourceLabel(_source, zh: L.isZh),
         style: Theme.of(context).textTheme.titleMedium,
       ),
       const SizedBox(height: 8),
@@ -662,6 +715,49 @@ class _SearchPageState extends State<SearchPage> {
     ];
   }
 
+  List<Widget> _officialSection() {
+    final q = _ctrl.text.trim();
+    final label = searchSourceLabel(_source, zh: L.isZh);
+    return [
+      const SizedBox(height: 20),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Text(L.t('source_official_note').replaceAll('{source}', label)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  FilledButton.icon(
+                    icon: const Icon(Icons.open_in_new, size: 18),
+                    label: Text(L.t('source_official_open')),
+                    onPressed: () => launchUrl(
+                      Uri.parse(searchSourceOfficialUrl(_source, q)),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: Text(L.t('source_copy_keyword')),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: q));
+                      if (mounted) snack(context, q);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final anyBusy = _busy || _biliBusy || _ytBusy;
@@ -688,6 +784,17 @@ class _SearchPageState extends State<SearchPage> {
                     hintText: L.t('aggregate_hint'),
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SearchSourceDropdown(
+                          region: _region,
+                          value: _source,
+                          onChanged: _setSource,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ),
                   ),
                   onSubmitted: (_) => _search(),
                 ),
@@ -713,8 +820,12 @@ class _SearchPageState extends State<SearchPage> {
             ],
             selected: {_region},
             onSelectionChanged: (v) {
-              setState(() => store.regionMode = v.first);
+              setState(() {
+                store.regionMode = v.first;
+                _source = store.searchSourceFor(v.first);
+              });
               store.save();
+              if (_ctrl.text.trim().isNotEmpty) _search();
             },
           ),
           if (_history.isNotEmpty) ...[
@@ -758,26 +869,6 @@ class _SearchPageState extends State<SearchPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (section, label) in <(AggregateSection?, String)>[
-                (null, L.t('filter_all')),
-                (AggregateSection.bilibili, 'B站'),
-                (AggregateSection.youtube, 'YouTube'),
-                (AggregateSection.podcast, L.t('filter_podcast')),
-                (AggregateSection.openLibrary, L.t('filter_books')),
-              ])
-                ChoiceChip(
-                  label: Text(label),
-                  selected: _filter == section,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _filter = section),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
               for (final q
                   in (_region == RegionMode.domestic
                       ? bilibiliCategories
@@ -786,14 +877,21 @@ class _SearchPageState extends State<SearchPage> {
                   label: Text(q),
                   onPressed: () {
                     _ctrl.text = q;
-                    _search();
+                    _setSource(
+                      _region == RegionMode.domestic
+                          ? SearchSource.bilibili
+                          : SearchSource.youtube,
+                    );
                   },
                 ),
             ],
           ),
-          if (_searched)
+          if (_searched && searchSourceOfficialOnly(_source))
+            ..._officialSection(),
+          if (_searched && !searchSourceOfficialOnly(_source))
             for (final section in aggregateSectionOrder(_region))
-              if (_filter == null || _filter == section)
+              if (_source == SearchSource.aggregate ||
+                  searchSourceSection(_source) == section)
                 ...switch (section) {
                   AggregateSection.bilibili ||
                   AggregateSection.youtube => _videoSection(section),

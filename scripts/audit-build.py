@@ -268,6 +268,16 @@ check("audio-only: fanqie changting + douyin jingxuan only",
       "'番茄畅听'" in hub and "番茄听书" not in lib_src
       and "douyinJingxuan" in hub and "general_douyin" in hub
       and "hubImportDecision" in read("lib/ui/hub_page.dart"))
+check("search source: dropdown in box, button is 搜索/Search",
+      "SearchSourceDropdown" in home
+      and "SearchSourceDropdown" in read("lib/ui/search_page.dart")
+      and "searchSourceOptions" in aggregate
+      and "'go': '搜索'" in read("lib/core/i18n.dart")
+      and "'go': 'Search'" in read("lib/core/i18n.dart"))
+check("search source: official-only sources never fake in-app search",
+      "searchSourceOfficialOnly" in aggregate
+      and "searchSourceOfficialUrl" in aggregate
+      and "番茄畅听" in aggregate)
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",

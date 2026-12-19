@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:earstash/core/aggregate.dart';
 import 'package:earstash/core/podcast_search.dart';
+import 'package:earstash/core/store.dart';
+import 'package:earstash/main.dart' as app;
 import 'package:earstash/core/video_search.dart';
 import 'package:earstash/ui/search_page.dart';
 import 'package:flutter/material.dart';
@@ -18,14 +21,13 @@ VideoResult vr(String title, String platform) => VideoResult(
 );
 
 void main() {
-  testWidgets('aggregate filter chip shows only bilibili, tap plays', (
-    tester,
-  ) async {
+  testWidgets('source dropdown shows only bilibili, tap plays', (tester) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     VideoResult? tapped;
     var podcastCalls = 0;
+    app.store = Store()..regionMode = RegionMode.domestic;
     await tester.pumpWidget(
       MaterialApp(
         home: SearchPage(
@@ -50,14 +52,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Apple Result'), findsOneWidget);
 
-    // Aggregate results fetched once; the B站 filter chip only
-    // filters display, it must not refetch or keep Apple below.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'B站').first);
+    // Pick B站 in the search-box source dropdown: scoped search
+    // shows only Bilibili and does not refetch podcast results.
+    await tester.tap(find.text('聚合'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B站').last);
     await tester.pumpAndSettle();
     expect(find.text('B站有声小说结果'), findsOneWidget);
     expect(find.text('Apple Result'), findsNothing);
     expect(find.text('YouTube Result'), findsNothing);
-    expect(podcastCalls, 1, reason: 'filter chip must not refetch');
+    expect(podcastCalls, 1, reason: 'scoped B站 search skips podcast fetch');
 
     await tester.tap(find.text('B站有声小说结果'));
     await tester.pumpAndSettle();
@@ -72,6 +76,8 @@ void main() {
     addTearDown(tester.view.reset);
     final gate = Completer<List<VideoResult>>();
     var calls = 0;
+    app.store.regionMode = RegionMode.overseas;
+    app.store.setSearchSource(RegionMode.overseas, SearchSource.aggregate);
     await tester.pumpWidget(
       MaterialApp(
         home: SearchPage(

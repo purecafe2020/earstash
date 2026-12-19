@@ -38,6 +38,8 @@ class SyncBundle {
         'interests': s.interests,
         'interestsChosen': s.interestsChosen,
         'regionMode': s.regionMode.name,
+        'domesticSearchSource': s.domesticSearchSource.name,
+        'overseasSearchSource': s.overseasSearchSource.name,
       };
 
   static String encode(Store s) {
@@ -113,6 +115,14 @@ class SyncBundle {
         zh: s.language == 'zh',
       );
     }
+    s.domesticSearchSource = searchSourceFrom(
+      j['domesticSearchSource'] as String?,
+      RegionMode.domestic,
+    );
+    s.overseasSearchSource = searchSourceFrom(
+      j['overseasSearchSource'] as String?,
+      RegionMode.overseas,
+    );
     if (!s.interestsChosen && j['interestsChosen'] == true) {
       s.interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
       s.interestsChosen = true;
