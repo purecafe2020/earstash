@@ -1,22 +1,27 @@
 import 'package:flutter/material.dart';
 
-import '../core/i18n.dart';
-import '../core/feed_labels.dart';
+import '../core/aggregate.dart';
 import '../core/discovery.dart';
-import '../core/open_library.dart';
+import '../core/feed_labels.dart';
 import '../core/hub.dart';
+import '../core/i18n.dart';
 import '../core/link_resolver.dart';
-import '../core/podcast_search.dart';
 import '../core/models.dart';
+import '../core/open_library.dart';
+import '../core/podcast_search.dart';
 import '../core/video_search.dart';
 import '../main.dart';
-import 'player_page.dart';
+import 'cache_actions.dart';
 import 'pages.dart';
+import 'player_page.dart';
 import 'share_actions.dart';
 
-/// Discovery: online podcast search (Apple public catalog) +
-/// curated platform picks + how to find/configure sources.
-/// Parsing stays for links; discovery is no longer parse-only.
+/// Aggregate search: ONE box for keyword / link / RSS. Keywords
+/// search every audio source in parallel; section order follows
+/// the manual domestic/overseas logic. Chips only filter the
+/// already-fetched aggregate results — the user never has to pick
+/// a platform before searching. Links resolve, feeds subscribe,
+/// collect-only platforms （番茄畅听/抖音精选/…) collect + jump.
 enum DiscoverSource { all, bilibili, youtube }
 
 typedef PodcastFetcher = Future<List<PodcastSearchResult>> Function(String q);
@@ -35,6 +40,8 @@ class SearchPage extends StatefulWidget {
     this.onVideoTap,
   });
   final String initialQuery;
+
+  /// Legacy entry hint, now only the initial result filter.
   final DiscoverSource initialSource;
   final PodcastFetcher? podcastFetcher;
   final VideoFetcher? bilibiliFetcher;
@@ -58,7 +65,12 @@ class _SearchPageState extends State<SearchPage> {
   List<VideoResult> _bili = const [];
   List<VideoResult> _yt = const [];
   String? _busyVideo;
-  late DiscoverSource _source = widget.initialSource;
+  String? _busyCache;
+  late AggregateSection? _filter = switch (widget.initialSource) {
+    DiscoverSource.bilibili => AggregateSection.bilibili,
+    DiscoverSource.youtube => AggregateSection.youtube,
+    DiscoverSource.all => null,
+  };
   int _biliPage = 1;
   bool _biliHasMore = false;
   String? _ytNext;
@@ -68,25 +80,28 @@ class _SearchPageState extends State<SearchPage> {
   String? _biliError;
   String? _ytError;
   bool _searched = false;
-  int _gen = 0; // drops stale async results after a newer search
+  int _gen = 0;
+
   List<String> get _history {
     try {
-      return store.searchHistory[_historyTab] ?? const [];
+      return store.searchHistory['all'] ?? const [];
     } catch (_) {
-      return const []; // store not initialized (widget tests)
+      return const [];
     }
   }
 
-  String get _historyTab => switch (_source) {
-        DiscoverSource.bilibili => 'bili',
-        DiscoverSource.youtube => 'yt',
-        DiscoverSource.all => 'want',
-      };
+  RegionMode get _region {
+    try {
+      return store.regionMode;
+    } catch (_) {
+      return RegionMode.domestic;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _search(sourceArg: widget.initialSource);
+    if (widget.initialQuery.trim().isNotEmpty) _search();
   }
 
   @override
@@ -95,48 +110,90 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  Future<void> _search({DiscoverSource? sourceArg}) async {
-    // Manual submit/button keeps the CURRENT tab: defaulting to
-    // all recorded history under 想听 while the user searched
-    // B站/YouTube, so home showed no history (2026-12-18).
-    final source = sourceArg ?? _source;
+  Future<void> _handleNonKeyword(AggregateInput classified) async {
+    switch (classified.kind) {
+      case AggregateInputKind.rejected:
+        snack(context, rejectReasonText(classified.reason));
+      case AggregateInputKind.collectOnly:
+        final url = classified.url!;
+        store.collections.removeWhere((e) => e.url == url);
+        store.collections.insert(
+          0,
+          CollectionItem(
+            id: 'col:$url',
+            title: classified.platform?.name ?? url,
+            url: url,
+            platform: classified.platform ?? HubPlatform.other,
+            addedAt: DateTime.now(),
+          ),
+        );
+        await store.save();
+        if (mounted) snack(context, L.t('collected_official'));
+      case AggregateInputKind.feed:
+        setState(() => _busy = true);
+        try {
+          final sub = await subscribeFeed(classified.url!);
+          if (mounted) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)),
+            );
+          }
+        } catch (e) {
+          if (mounted) snack(context, '$e');
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      case AggregateInputKind.link:
+        setState(() => _busy = true);
+        try {
+          final all = await LinkResolver.resolveAll(classified.url!);
+          final ok = await player.playTracks(all.tracks, all.start);
+          if (ok && mounted) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const PlayerPage()),
+            );
+          } else if (mounted) {
+            snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
+          }
+        } catch (e) {
+          if (mounted) snack(context, '$e');
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      case AggregateInputKind.keyword:
+        break;
+    }
+  }
+
+  Future<void> _search() async {
     final q = _ctrl.text.trim();
     if (q.isEmpty) return;
-    try {
-      store.addSearchHistory(
-          switch (source) {
-            DiscoverSource.bilibili => 'bili',
-            DiscoverSource.youtube => 'yt',
-            DiscoverSource.all => 'want',
-          },
-          q);
-      store.save();
-    } catch (_) {
-      // History is best-effort; never block a search.
+    final classified = classifyAggregateInput(q);
+    if (classified.kind != AggregateInputKind.keyword) {
+      await _handleNonKeyword(classified);
+      return;
     }
+    try {
+      store.addSearchHistory('all', q);
+      store.save();
+    } catch (_) {}
     final gen = ++_gen;
     bool live() => mounted && gen == _gen;
     setState(() {
-      _source = source;
       _searched = true;
       _error = null;
       _biliError = null;
       _ytError = null;
       _shown = PodcastSearch.pageSize;
-      // Dedicated platform chips must never show another
-      // platform's (Apple) results underneath.
-      if (source != DiscoverSource.all) {
-        _results = const [];
-        _books = const [];
-        _busy = false;
-      }
-      if (source == DiscoverSource.bilibili) _yt = const [];
-      if (source == DiscoverSource.youtube) _bili = const [];
-      _biliBusy = source != DiscoverSource.youtube;
-      _ytBusy = source != DiscoverSource.bilibili;
-      if (_biliBusy) _bili = const [];
-      if (_ytBusy) _yt = const [];
-      _busy = source == DiscoverSource.all;
+      _results = const [];
+      _books = const [];
+      _bili = const [];
+      _yt = const [];
+      _busy = true;
+      _biliBusy = true;
+      _ytBusy = true;
     });
 
     Future<void> bili() async {
@@ -182,43 +239,41 @@ class _SearchPageState extends State<SearchPage> {
       }
     }
 
-    // All sources run in parallel: Bilibili/YouTube no longer
-    // wait for the Apple catalog search to finish first.
-    final jobs = <Future<void>>[
-      if (source != DiscoverSource.youtube) bili(),
-      if (source != DiscoverSource.bilibili) yt(),
-    ];
-    if (source == DiscoverSource.all) {
-      jobs.add(() async {
+    await Future.wait([
+      bili(),
+      yt(),
+      () async {
         try {
-          final r = await (widget.podcastFetcher ??
-              ((q) => PodcastSearch.search(q, zh: L.isZh)))(q);
+          final r =
+              await (widget.podcastFetcher ??
+                  ((q) => PodcastSearch.search(q, zh: L.isZh)))(q);
           if (live()) setState(() => _results = r);
         } catch (e) {
           if (live()) setState(() => _error = '$e');
         } finally {
           if (live()) setState(() => _busy = false);
         }
-      }());
-      jobs.add(() async {
+      }(),
+      () async {
         try {
           final b = await (widget.bookFetcher ?? OpenLibrary.search)(q);
           if (live()) setState(() => _books = b);
         } catch (_) {
           if (live()) setState(() => _books = const []);
         }
-      }());
-    }
-    await Future.wait(jobs);
+      }(),
+    ]);
   }
 
-  Future<void> _loadMore(DiscoverSource source) async {
+  Future<void> _loadMore(AggregateSection section) async {
     if (_loadingMore) return;
     setState(() => _loadingMore = true);
     try {
-      if (source == DiscoverSource.bilibili && _biliHasMore) {
+      if (section == AggregateSection.bilibili && _biliHasMore) {
         final r = await VideoSearch.bilibiliPage(
-            _ctrl.text.trim(), _biliPage + 1);
+          _ctrl.text.trim(),
+          _biliPage + 1,
+        );
         if (mounted) {
           setState(() {
             final seen = {for (final v in _bili) v.url};
@@ -227,9 +282,11 @@ class _SearchPageState extends State<SearchPage> {
             _biliHasMore = r.hasMore;
           });
         }
-      } else if (source == DiscoverSource.youtube && _ytNext != null) {
-        final r = await VideoSearch.youtubePage(_ctrl.text.trim(),
-            continuation: _ytNext);
+      } else if (section == AggregateSection.youtube && _ytNext != null) {
+        final r = await VideoSearch.youtubePage(
+          _ctrl.text.trim(),
+          continuation: _ytNext,
+        );
         if (mounted) {
           setState(() {
             final seen = {for (final v in _yt) v.url};
@@ -238,7 +295,7 @@ class _SearchPageState extends State<SearchPage> {
           });
         }
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) snack(context, L.t('discover_video_failed'));
     } finally {
       if (mounted) setState(() => _loadingMore = false);
@@ -276,171 +333,338 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  List<Widget> _videoSections(BuildContext context) {
-    final sections = <Widget>[];
-    for (final (source, label, vids, busy, error) in [
-      (DiscoverSource.bilibili, L.t('discover_bili'), _bili, _biliBusy,
-          _biliError),
-      (DiscoverSource.youtube, L.t('discover_yt'), _yt, _ytBusy, _ytError),
-    ]) {
-      if (_source != DiscoverSource.all && _source != source) continue;
-      if (!_searched) continue;
-      sections.addAll([
-        const SizedBox(height: 20),
-        Text(label, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (busy)
-          Row(children: [
+  List<Widget> _videoSection(AggregateSection section) {
+    final isBili = section == AggregateSection.bilibili;
+    final label = isBili ? L.t('discover_bili') : L.t('discover_yt');
+    final vids = isBili ? _bili : _yt;
+    final busy = isBili ? _biliBusy : _ytBusy;
+    final error = isBili ? _biliError : _ytError;
+    final hasMore = isBili ? _biliHasMore : _ytNext != null;
+    return [
+      const SizedBox(height: 20),
+      Text(label, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      if (busy)
+        Row(
+          children: [
             const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2)),
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
             const SizedBox(width: 10),
             Expanded(child: Text(L.t('discover_video_loading'))),
-          ])
-        else if (error != null)
-          Row(children: [
+          ],
+        )
+      else if (error != null)
+        Row(
+          children: [
             Expanded(child: Text(L.t('discover_video_failed'))),
-            TextButton(
-              onPressed: () => _search(sourceArg: source),
-              child: Text(L.t('retry')),
+            TextButton(onPressed: _search, child: Text(L.t('retry'))),
+          ],
+        )
+      else if (vids.isEmpty)
+        Text(
+          L.t('discover_video_empty'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      if (!busy && error == null)
+        for (final v in vids)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: v.cover == null
+                ? const Icon(Icons.play_circle_outline, size: 40)
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      v.cover!,
+                      width: 64,
+                      height: 40,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          const Icon(Icons.play_circle_outline, size: 40),
+                    ),
+                  ),
+            title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              '${v.platform} · ${v.author}${v.duration.isEmpty ? '' : ' · ${v.duration}'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-          ])
-        else if (vids.isEmpty)
-          Text(L.t('discover_video_empty'),
-              style: Theme.of(context).textTheme.bodySmall),
-      ]);
-      if (!busy && error == null) {
-        sections.addAll([
-              for (final v in vids)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: v.cover == null
-                      ? const Icon(Icons.play_circle_outline, size: 40)
-                      : ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(v.cover!,
-                              width: 64,
-                              height: 40,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => const Icon(
-                                  Icons.play_circle_outline, size: 40)),
-                        ),
-                  title: Text(v.title,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                      '${v.platform} · ${v.author}${v.duration.isEmpty ? '' : ' · ${v.duration}'}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: _busyVideo == v.url
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: _busyCache == v.url
                       ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            icon: const Icon(Icons.bookmark_add_outlined),
-                            tooltip: L.t('hub_collect'),
-                            onPressed: () async {
-                              store.collections
-                                  .removeWhere((e) => e.url == v.url);
-                              store.collections.insert(
-                                  0,
-                                  CollectionItem(
-                                      id: 'col:${v.url}',
-                                      title: v.title,
-                                      url: v.url,
-                                      platform: classifyHubUrl(v.url),
-                                      addedAt: DateTime.now()));
-                              await store.save();
-                              if (context.mounted) snack(context, L.t('hub_added'));
-                            },
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.playlist_add),
-                            tooltip: L.t('add_to_playlist'),
-                            onPressed: () async {
-                              try {
-                                final all =
-                                    await LinkResolver.resolveAll(v.url);
-                                if (context.mounted) {
-                                  await addTracksToPlaylist(
-                                      context, all.tracks);
-                                }
-                              } catch (e) {
-                                if (context.mounted) snack(context, '$e');
-                              }
-                            },
-                          ),
-                        ]),
-                  onTap: _busyVideo == null
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download_for_offline_outlined),
+                  tooltip: L.t('cache_now'),
+                  onPressed: _busyCache == null
                       ? () async {
-                          setState(() => _busyVideo = v.url);
-                          try {
-                            if (widget.onVideoTap != null) {
-                              await widget.onVideoTap!(v);
-                              return;
-                            }
-                            // YouTube: queue is the search-results
-                            // list itself (lazy resolve per item),
-                            // so next = next YouTube result, not
-                            // an unrelated featured continuation.
-                            // Bilibili keeps collection expansion.
-                            final isYt = v.platform == 'YouTube';
-                            final ytQueue =
-                                isYt ? youtubeQueueTracks(_yt) : null;
-                            final all = isYt
-                                ? null
-                                : await LinkResolver.resolveAll(v.url);
-                            final ok = isYt
-                                ? await player.playTracks(ytQueue!,
-                                    _yt.indexWhere((e) => e.url == v.url))
-                                : await player.playTracks(
-                                    all!.tracks, all.start);
-                            if (ok && context.mounted) {
-                              Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => const PlayerPage()));
-                            } else if (context.mounted) {
-                              snack(context,
-                                  '${L.t('play_failed')}: ${player.lastError ?? ''}');
-                            }
-                          } catch (e) {
-                            if (context.mounted) snack(context, '$e');
-                          } finally {
-                            if (mounted) setState(() => _busyVideo = null);
-                          }
+                          setState(() => _busyCache = v.url);
+                          await cacheUrlWithFeedback(context, v.url);
+                          if (mounted) setState(() => _busyCache = null);
                         }
                       : null,
                 ),
-            
-        ]);
-        final hasMore = source == DiscoverSource.bilibili
-            ? _biliHasMore
-            : _ytNext != null;
-        if (hasMore && vids.isNotEmpty) {
-          sections.add(Center(
-            child: OutlinedButton(
-              onPressed: _loadingMore ? null : () => _loadMore(source),
-              child: Text(_loadingMore
-                  ? '…'
-                  : '${L.t('load_more')} (${vids.length})'),
+                IconButton(
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                  tooltip: L.t('hub_collect'),
+                  onPressed: () async {
+                    store.collections.removeWhere((e) => e.url == v.url);
+                    store.collections.insert(
+                      0,
+                      CollectionItem(
+                        id: 'col:${v.url}',
+                        title: v.title,
+                        url: v.url,
+                        platform: classifyHubUrl(v.url),
+                        addedAt: DateTime.now(),
+                      ),
+                    );
+                    await store.save();
+                    if (mounted) snack(context, L.t('hub_added'));
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.playlist_add),
+                  tooltip: L.t('add_to_playlist'),
+                  onPressed: () async {
+                    try {
+                      final all = await LinkResolver.resolveAll(v.url);
+                      if (mounted) {
+                        await addTracksToPlaylist(context, all.tracks);
+                      }
+                    } catch (e) {
+                      if (mounted) snack(context, '$e');
+                    }
+                  },
+                ),
+                if (_busyVideo == v.url)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
             ),
-          ));
-        }
-      }
-    }
-    return sections;
+            onTap: _busyVideo == null
+                ? () async {
+                    setState(() => _busyVideo = v.url);
+                    try {
+                      if (widget.onVideoTap != null) {
+                        await widget.onVideoTap!(v);
+                        return;
+                      }
+                      final isYt = v.platform == 'YouTube';
+                      final ytQueue = isYt ? youtubeQueueTracks(_yt) : null;
+                      final all = isYt
+                          ? null
+                          : await LinkResolver.resolveAll(v.url);
+                      final ok = isYt
+                          ? await player.playTracks(
+                              ytQueue!,
+                              _yt.indexWhere((e) => e.url == v.url),
+                            )
+                          : await player.playTracks(all!.tracks, all.start);
+                      if (ok && mounted) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const PlayerPage()),
+                        );
+                      } else if (mounted) {
+                        snack(
+                          context,
+                          '${L.t('play_failed')}: ${player.lastError ?? ''}',
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) snack(context, '$e');
+                    } finally {
+                      if (mounted) setState(() => _busyVideo = null);
+                    }
+                  }
+                : null,
+          ),
+      if (!busy && error == null && hasMore && vids.isNotEmpty)
+        Center(
+          child: OutlinedButton(
+            onPressed: _loadingMore ? null : () => _loadMore(section),
+            child: Text(
+              _loadingMore ? '…' : '${L.t('load_more')} (${vids.length})',
+            ),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _podcastSection() {
+    final results = _type == null
+        ? _results
+        : _results
+              .where((r) => typeKeyOf(title: r.title, genre: r.genre) == _type)
+              .toList();
+    return [
+      const SizedBox(height: 20),
+      Text(
+        L.t('filter_podcast'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final (key, label) in [
+            (null, L.t('type_all')),
+            ('podcast', typeLabel('podcast', L.isZh)),
+            ('audiobook', typeLabel('audiobook', L.isZh)),
+            ('novel', typeLabel('novel', L.isZh)),
+          ])
+            ChoiceChip(
+              label: Text(label),
+              selected: _type == key,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => setState(() => _type = key),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (_busy) const Center(child: CircularProgressIndicator()),
+      if (_error != null)
+        Text(_error!, style: Theme.of(context).textTheme.bodySmall),
+      if (!_busy && _error == null && results.isEmpty)
+        Text(L.t('search_empty'), style: Theme.of(context).textTheme.bodySmall),
+      for (final r in results.take(_shown))
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: r.artwork == null
+              ? const Icon(Icons.podcasts_outlined, size: 40)
+              : ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    r.artwork!,
+                    width: 44,
+                    height: 44,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) =>
+                        const Icon(Icons.podcasts_outlined, size: 40),
+                  ),
+                ),
+          title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            [
+              if (r.author.isNotEmpty) r.author,
+              feedLabelLine(
+                zh: L.isZh,
+                feedUrl: r.feedUrl,
+                title: r.title,
+                genre: r.genre,
+                lang: r.language,
+                episodeCount: r.episodeCount,
+                updated: r.updated,
+                source: r.source,
+              ),
+            ].join('\n'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          isThreeLine: true,
+          trailing: _busyFeed == r.feedUrl
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.chevron_right),
+          onTap: _busyFeed == null ? () => _open(r.feedUrl) : null,
+        ),
+      if (results.length > _shown)
+        Center(
+          child: OutlinedButton(
+            onPressed: () => setState(() => _shown += PodcastSearch.pageSize),
+            child: Text('${L.t('load_more')} (${results.length - _shown})'),
+          ),
+        ),
+    ];
+  }
+
+  List<Widget> _bookSection() {
+    if (_books.isEmpty) return const [];
+    return [
+      const SizedBox(height: 20),
+      Text(L.t('open_library'), style: Theme.of(context).textTheme.titleMedium),
+      for (final b in _books)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.menu_book_outlined, size: 40),
+          title: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            '${b.creator} · LibriVox / Internet Archive · ${L.isZh ? '有声书' : 'Audiobook'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.download_for_offline_outlined),
+                tooltip: L.t('cache_now'),
+                onPressed: () async {
+                  try {
+                    final tracks = await OpenLibrary.tracks(b);
+                    if (mounted && tracks.isNotEmpty) {
+                      await cacheTrackWithFeedback(context, tracks.first);
+                    }
+                  } catch (e) {
+                    if (mounted) snack(context, '$e');
+                  }
+                },
+              ),
+              if (_busyBook == b.identifier)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                const Icon(Icons.play_circle_outline),
+            ],
+          ),
+          onTap: _busyBook == null
+              ? () async {
+                  setState(() => _busyBook = b.identifier);
+                  try {
+                    final tracks = await OpenLibrary.tracks(b);
+                    final ok = await player.playTracks(tracks, 0);
+                    if (ok && mounted) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const PlayerPage()),
+                      );
+                    } else if (mounted) {
+                      snack(
+                        context,
+                        '${L.t('play_failed')}: ${player.lastError ?? ''}',
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) snack(context, '$e');
+                  } finally {
+                    if (mounted) setState(() => _busyBook = null);
+                  }
+                }
+              : null,
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _type == null
-        ? _results
-        : _results
-            .where((r) =>
-                typeKeyOf(title: r.title, genre: r.genre) == _type)
-            .toList();
+    final anyBusy = _busy || _biliBusy || _ytBusy;
     return Scaffold(
       appBar: AppBar(
         title: Text(L.t('discover')),
@@ -461,7 +685,7 @@ class _SearchPageState extends State<SearchPage> {
                 child: TextField(
                   controller: _ctrl,
                   decoration: InputDecoration(
-                    hintText: L.t('search_hint'),
+                    hintText: L.t('aggregate_hint'),
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                   ),
@@ -470,30 +694,94 @@ class _SearchPageState extends State<SearchPage> {
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: (_busy || _biliBusy || _ytBusy) ? null : _search,
-                child: Text((_busy || _biliBusy || _ytBusy) ? '…' : L.t('discover')),
+                onPressed: anyBusy ? null : _search,
+                child: Text(anyBusy ? '…' : L.t('go')),
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          SegmentedButton<RegionMode>(
+            segments: [
+              ButtonSegment(
+                value: RegionMode.domestic,
+                label: Text(L.t('region_domestic')),
+              ),
+              ButtonSegment(
+                value: RegionMode.overseas,
+                label: Text(L.t('region_overseas')),
+              ),
+            ],
+            selected: {_region},
+            onSelectionChanged: (v) {
+              setState(() => store.regionMode = v.first);
+              store.save();
+            },
+          ),
           if (_history.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Row(children: [
-              const Icon(Icons.history, size: 16),
-              const SizedBox(width: 6),
-              Text(L.t('search_history'),
-                  style: Theme.of(context).textTheme.labelMedium),
-              const Spacer(),
-              TextButton(
-                onPressed: () {
-                  store.clearSearchHistory(_historyTab);
-                  store.save();
-                  setState(() {});
-                },
-                child: Text(L.t('clear_history')),
-              ),
-            ]),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final q in _history)
+            Row(
+              children: [
+                const Icon(Icons.history, size: 16),
+                const SizedBox(width: 6),
+                Text(
+                  L.t('search_history'),
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () {
+                    store.clearSearchHistory('all');
+                    store.save();
+                    setState(() {});
+                  },
+                  child: Text(L.t('clear_history')),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final q in _history)
+                  ActionChip(
+                    label: Text(q),
+                    onPressed: () {
+                      _ctrl.text = q;
+                      _search();
+                    },
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (section, label) in <(AggregateSection?, String)>[
+                (null, L.t('filter_all')),
+                (AggregateSection.bilibili, 'B站'),
+                (AggregateSection.youtube, 'YouTube'),
+                (AggregateSection.podcast, L.t('filter_podcast')),
+                (AggregateSection.openLibrary, L.t('filter_books')),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _filter == section,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _filter = section),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final q
+                  in (_region == RegionMode.domestic
+                      ? bilibiliCategories
+                      : youtubeCategories))
                 ActionChip(
                   label: Text(q),
                   onPressed: () {
@@ -501,168 +789,17 @@ class _SearchPageState extends State<SearchPage> {
                     _search();
                   },
                 ),
-            ]),
-          ],
-          const SizedBox(height: 16),
-          Text(L.t('discover_bili'),
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final q in bilibiliCategories)
-              ChoiceChip(
-                label: Text(q),
-                selected: _source == DiscoverSource.bilibili &&
-                    _ctrl.text.trim() == q,
-                onSelected: (_) {
-                  _ctrl.text = q;
-                  _search(sourceArg: DiscoverSource.bilibili);
+            ],
+          ),
+          if (_searched)
+            for (final section in aggregateSectionOrder(_region))
+              if (_filter == null || _filter == section)
+                ...switch (section) {
+                  AggregateSection.bilibili ||
+                  AggregateSection.youtube => _videoSection(section),
+                  AggregateSection.podcast => _podcastSection(),
+                  AggregateSection.openLibrary => _bookSection(),
                 },
-              ),
-          ]),
-          const SizedBox(height: 12),
-          Text(L.t('discover_yt'),
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final q in youtubeCategories)
-              ChoiceChip(
-                label: Text(q),
-                selected: _source == DiscoverSource.youtube &&
-                    _ctrl.text.trim() == q,
-                onSelected: (_) {
-                  _ctrl.text = q;
-                  _search(sourceArg: DiscoverSource.youtube);
-                },
-              ),
-          ]),
-          if (_source != DiscoverSource.all) ..._videoSections(context),
-          if (_source == DiscoverSource.all) ...[
-          const SizedBox(height: 16),
-          Wrap(spacing: 8, children: [
-            for (final (key, label) in [
-              (null, L.t('type_all')),
-              ('podcast', typeLabel('podcast', L.isZh)),
-              ('audiobook', typeLabel('audiobook', L.isZh)),
-              ('novel', typeLabel('novel', L.isZh)),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: _type == key,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _type = key),
-              ),
-          ]),
-          const SizedBox(height: 16),
-          if (_busy) const Center(child: CircularProgressIndicator()),
-          if (_error != null)
-            Text(_error!, style: Theme.of(context).textTheme.bodySmall),
-          if (!_busy && _error == null && results.isEmpty)
-            Text(
-              L.t('search_empty'),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          for (final r in results.take(_shown))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: r.artwork == null
-                  ? const Icon(Icons.podcasts_outlined, size: 40)
-                  : ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        r.artwork!,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            const Icon(Icons.podcasts_outlined, size: 40),
-                      ),
-                    ),
-              title: Text(
-                r.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                [
-                  if (r.author.isNotEmpty) r.author,
-                  feedLabelLine(
-                    zh: L.isZh,
-                    feedUrl: r.feedUrl,
-                    title: r.title,
-                    genre: r.genre,
-                    lang: r.language,
-                    episodeCount: r.episodeCount,
-                    updated: r.updated,
-                    source: r.source,
-                  ),
-                ].join('\n'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              isThreeLine: true,
-              trailing: _busyFeed == r.feedUrl
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: _busyFeed == null ? () => _open(r.feedUrl) : null,
-            ),
-          if (results.length > _shown)
-            Center(
-              child: OutlinedButton(
-                onPressed: () =>
-                    setState(() => _shown += PodcastSearch.pageSize),
-                child: Text(
-                    '${L.t('load_more')} (${results.length - _shown})'),
-              ),
-            ),
-          if (_books.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text(L.t('open_library'),
-                style: Theme.of(context).textTheme.titleMedium),
-            for (final b in _books)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.menu_book_outlined, size: 40),
-                title: Text(b.title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(
-                    '${b.creator} · LibriVox / Internet Archive · ${L.isZh ? '有声书' : 'Audiobook'}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: _busyBook == b.identifier
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.play_circle_outline),
-                onTap: _busyBook == null
-                    ? () async {
-                        setState(() => _busyBook = b.identifier);
-                        try {
-                          final tracks = await OpenLibrary.tracks(b);
-                          final ok = await player.playTracks(tracks, 0);
-                          if (ok && context.mounted) {
-                            Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                    builder: (_) => const PlayerPage()));
-                          } else if (context.mounted) {
-                            snack(context,
-                                '${L.t('play_failed')}: ${player.lastError ?? ''}');
-                          }
-                        } catch (e) {
-                          if (context.mounted) snack(context, '$e');
-                        } finally {
-                          if (mounted) setState(() => _busyBook = null);
-                        }
-                      }
-                    : null,
-              ),
-          ],
-          ..._videoSections(context),
-          ],
         ],
       ),
     );
@@ -673,14 +810,14 @@ class _SearchPageState extends State<SearchPage> {
 /// resolved only when each item plays. Subtitle labels the queue
 /// source honestly in the queue sheet.
 List<Track> youtubeQueueTracks(List<VideoResult> results) => [
-      for (final v in results)
-        Track(
-          id: 'yt:${v.url}',
-          title: v.title,
-          subtitle: 'YouTube · ${v.author}',
-          uri: '',
-          artwork: v.cover,
-          source: TrackSource.link,
-          sourceUrl: v.url,
-        ),
-    ];
+  for (final v in results)
+    Track(
+      id: 'yt:${v.url}',
+      title: v.title,
+      subtitle: 'YouTube · ${v.author}',
+      uri: '',
+      artwork: v.cover,
+      source: TrackSource.link,
+      sourceUrl: v.url,
+    ),
+];

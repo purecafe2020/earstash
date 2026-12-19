@@ -13,6 +13,7 @@ import 'header_proxy.dart';
 import 'link_resolver.dart';
 import 'i18n.dart';
 import 'models.dart';
+import 'offline_cache.dart';
 import 'often_listened.dart';
 import 'presets.dart';
 import 'rss.dart';
@@ -594,6 +595,14 @@ class PlayerController extends ChangeNotifier {
   Future<void> _startCurrent({bool resume = true}) async {
     var t = current;
     if (t == null) return;
+    // Offline cache wins: a cached episode plays locally with no
+    // network and no re-resolving an expired signed URL.
+    final cached = await OfflineCache(folderPath: store.cacheDir).lookup(t);
+    if (cached != null) {
+      diag('offline cache hit ${t.id}');
+      await _startTrack(cached, resume: resume);
+      return;
+    }
     // Lazy queue track (Bilibili part/collection episode): resolve
     // its signed URL only now, so queueing 100 parts neither fires
     // 100 playurl calls nor lets URLs expire before their turn.

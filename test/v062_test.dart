@@ -3,23 +3,21 @@ import 'package:earstash/core/link_resolver.dart';
 import 'package:earstash/core/store.dart';
 
 void main() {
-  test('search history per tab: dedupe, cap, clear, no links', () {
+  test('aggregate search history: one list, dedupe, cap, clear, no links', () {
     final s = Store();
     s.addSearchHistory('bili', '鬼吹灯');
     s.addSearchHistory('bili', '三国');
     s.addSearchHistory('bili', '鬼吹灯');
     s.addSearchHistory('yt', 'dune');
     s.addSearchHistory('bili', 'https://example.com/x');
-    expect(s.searchHistory['bili'], ['鬼吹灯', '三国']);
-    expect(s.searchHistory['yt'], ['dune']);
+    expect(s.searchHistory['all'], ['dune', '鬼吹灯', '三国']);
     for (var i = 0; i < 20; i++) {
       s.addSearchHistory('want', 'q$i');
     }
-    expect(s.searchHistory['want']!.length, Store.searchHistoryCap);
-    expect(s.searchHistory['want']!.first, 'q19');
+    expect(s.searchHistory['all']!.length, Store.searchHistoryCap);
+    expect(s.searchHistory['all']!.first, 'q19');
     s.clearSearchHistory('bili');
-    expect(s.searchHistory.containsKey('bili'), isFalse);
-    expect(s.searchHistory['yt'], ['dune']);
+    expect(s.searchHistory.containsKey('all'), isFalse);
   });
 
   test('bili audio candidates: all tiers + backups, mid first', () {

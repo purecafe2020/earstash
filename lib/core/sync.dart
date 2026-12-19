@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'aggregate.dart';
 import 'hub.dart';
 import 'models.dart';
 import 'store.dart';
@@ -36,6 +37,7 @@ class SyncBundle {
         'recent': s.recent.map((e) => e.toJson()).toList(),
         'interests': s.interests,
         'interestsChosen': s.interestsChosen,
+        'regionMode': s.regionMode.name,
       };
 
   static String encode(Store s) {
@@ -105,6 +107,12 @@ class SyncBundle {
       if (!s.recent.any((x) => x.id == t.id)) s.recent.add(t);
     }
     if (s.recent.length > 30) s.recent = s.recent.sublist(0, 30);
+    if (j['regionMode'] is String) {
+      s.regionMode = regionModeFrom(
+        j['regionMode'] as String,
+        zh: s.language == 'zh',
+      );
+    }
     if (!s.interestsChosen && j['interestsChosen'] == true) {
       s.interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
       s.interestsChosen = true;

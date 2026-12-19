@@ -245,6 +245,29 @@ check("player: failure rolls back queue, error surfaced",
       and "prevQueue" in read("lib/core/player.dart"))
 check("theme: dark softened, not near-black",
       "0xFF2C2E35" in read("lib/core/theme.dart"))
+# 12. Aggregate listening-first (2026-12-20): one box, manual
+#     region logic, offline cache folder, audio-only imports.
+aggregate = read("lib/core/aggregate.dart")
+hub = read("lib/core/hub.dart")
+cache = read("lib/core/offline_cache.dart")
+check("aggregate: one box keyword/link/feed/collect/reject",
+      "classifyAggregateInput" in aggregate
+      and "AggregateInputKind.collectOnly" in aggregate
+      and "aggregate_hint" in home
+      and "tab_bili" not in home)
+check("region: manual domestic/overseas order, persisted",
+      "aggregateSectionOrder" in aggregate
+      and "regionMode" in read("lib/core/store.dart")
+      and "RegionMode.domestic" in home)
+check("cache: user folder + index inside + player prefers local",
+      "earstash-cache-index.json" in cache
+      and "cacheDir" in read("lib/core/store.dart")
+      and "offline cache hit" in read("lib/core/player.dart")
+      and "_OfflineCacheSection" in home)
+check("audio-only: fanqie changting + douyin jingxuan only",
+      "'番茄畅听'" in hub and "番茄听书" not in lib_src
+      and "douyinJingxuan" in hub and "general_douyin" in hub
+      and "hubImportDecision" in read("lib/ui/hub_page.dart"))
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",

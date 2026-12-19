@@ -6,7 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/aggregate.dart';
 import '../core/ai.dart';
+import '../core/hub.dart';
+import '../core/offline_cache.dart';
 import '../core/i18n.dart';
 import '../core/link_resolver.dart';
 import '../core/models.dart';
@@ -15,12 +18,12 @@ import '../core/export.dart';
 import '../core/feed_labels.dart';
 import '../core/discovery.dart';
 import '../core/home_layout.dart';
-import '../core/podcast_search.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
 import '../core/sync.dart';
 import '../main.dart';
+import 'cache_actions.dart';
 import 'catalog_page.dart';
 import 'hub_page.dart';
 import 'pages.dart';
@@ -180,6 +183,19 @@ class MiniPlayer extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
+              icon: const Icon(Icons.download_for_offline_outlined),
+              tooltip: L.t('cache_now'),
+              onPressed: () => cacheTrackWithFeedback(context, t),
+            ),
+            IconButton(
+              icon: const Icon(Icons.queue_music_outlined),
+              tooltip: L.t('queue'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PlayerPage()),
+              ),
+            ),
+            IconButton(
               icon: const Icon(Icons.skip_previous),
               onPressed: player.previous,
             ),
@@ -211,17 +227,10 @@ class _HomeTab extends StatefulWidget {
 class _HomeTabState extends State<_HomeTab> {
   final _ctrl = TextEditingController();
   bool _busy = false;
-  // Home search source tabs: Bilibili (fullest Chinese) default
-  // in zh, YouTube in en, 想听 = podcast/RSS/link route.
-  DiscoverSource? _src; // null = 想听
-  bool _srcTouched = false;
-  DiscoverSource? get _effectiveSrc =>
-      _srcTouched ? _src : (L.isZh ? DiscoverSource.bilibili : DiscoverSource.youtube);
-  String get _historyTab => switch (_effectiveSrc) {
-        DiscoverSource.bilibili => 'bili',
-        DiscoverSource.youtube => 'yt',
-        _ => 'want',
-      };
+  // One aggregate box (keyword/link/RSS auto-detected) + manual
+  // domestic/overseas logic switch. No per-platform search tabs:
+  // the user should not have to choose a source before searching.
+  String get _historyTab => 'all';
 
   void _recordSearch(String q) {
     store.addSearchHistory(_historyTab, q);
@@ -243,21 +252,45 @@ class _HomeTabState extends State<_HomeTab> {
   Future<void> _go() async {
     final input = _ctrl.text.trim();
     if (input.isEmpty) return;
-    if (looksLikeSearchPhrase(input)) {
-      _recordSearch(input);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-            builder: (_) => SearchPage(
-                initialQuery: input,
-                initialSource: _effectiveSrc ?? DiscoverSource.all)),
-      );
-      return;
+    final classified = classifyAggregateInput(input);
+    switch (classified.kind) {
+      case AggregateInputKind.keyword:
+        _recordSearch(input);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => SearchPage(initialQuery: input)),
+        );
+        return;
+      case AggregateInputKind.rejected:
+        snack(context, rejectReasonText(classified.reason));
+        return;
+      case AggregateInputKind.collectOnly:
+        // 番茄畅听/抖音精选/Spotify/云听/央视频: collect + official
+        // jump only, never parsed.
+        final url = classified.url!;
+        store.collections.removeWhere((e) => e.url == url);
+        store.collections.insert(
+          0,
+          CollectionItem(
+            id: 'col:$url',
+            title: classified.platform?.name ?? url,
+            url: url,
+            platform: classified.platform ?? HubPlatform.other,
+            addedAt: DateTime.now(),
+          ),
+        );
+        await store.save();
+        _ctrl.clear();
+        if (mounted) snack(context, L.t('collected_official'));
+        return;
+      case AggregateInputKind.feed:
+      case AggregateInputKind.link:
+        break;
     }
     setState(() => _busy = true);
     try {
-      if (LinkResolver.classify(input) == LinkKind.feed) {
-        final sub = await Rss.fetch(LinkResolver.extractUrl(input) ?? input);
+      if (classified.kind == AggregateInputKind.feed) {
+        final sub = await Rss.fetch(classified.url!);
         store.subscriptions.removeWhere((s) => s.feedUrl == sub.feedUrl);
         store.subscriptions.insert(0, sub);
         await store.save();
@@ -268,7 +301,7 @@ class _HomeTabState extends State<_HomeTab> {
           );
         }
       } else {
-        final all = await LinkResolver.resolveAll(input);
+        final all = await LinkResolver.resolveAll(classified.url!);
         if (mounted) await _linkActions(all.tracks, all.start);
       }
       _ctrl.clear();
@@ -298,9 +331,11 @@ class _HomeTabState extends State<_HomeTab> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(tracks.length > 1
+              subtitle: Text(
+                tracks.length > 1
                     ? '${track.subtitle} · ${tracks.length} ${L.t('tracks')}'
-                    : track.subtitle),
+                    : track.subtitle,
+              ),
             ),
             ListTile(
               leading: const Icon(Icons.play_arrow),
@@ -319,6 +354,14 @@ class _HomeTabState extends State<_HomeTab> {
                     '${L.t('play_failed')}: ${player.lastError ?? ''}',
                   );
                 }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_for_offline_outlined),
+              title: Text(L.t('cache_now')),
+              onTap: () {
+                Navigator.pop(c);
+                cacheTrackWithFeedback(context, track);
               },
             ),
             ListTile(
@@ -515,12 +558,14 @@ class _HomeTabState extends State<_HomeTab> {
                         categoryLabel: p.category(L.isZh),
                         lang: p.lang,
                       ),
-                      pickReason(p,
-                          zh: L.isZh,
-                          listenedFeedUrls: listenedUrls,
-                          subscribedFeedUrls: {
-                            for (final e in store.subscriptions) e.feedUrl
-                          }),
+                      pickReason(
+                        p,
+                        zh: L.isZh,
+                        listenedFeedUrls: listenedUrls,
+                        subscribedFeedUrls: {
+                          for (final e in store.subscriptions) e.feedUrl,
+                        },
+                      ),
                     ].where((e) => e.isNotEmpty).join(' · '),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -575,9 +620,7 @@ class _HomeTabState extends State<_HomeTab> {
         lang,
         _filter,
         listenedFeedUrls: listenedUrls,
-        subscribedFeedUrls: {
-          for (final e in store.subscriptions) e.feedUrl
-        },
+        subscribedFeedUrls: {for (final e in store.subscriptions) e.feedUrl},
       );
 
   /// 最近在听 tap: subscription opens its show page; a loose
@@ -636,26 +679,40 @@ class _HomeTabState extends State<_HomeTab> {
         Text(_greeting(), style: Theme.of(context).textTheme.headlineSmall),
         Text(L.t('greet_sub'), style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
-        SegmentedButton<DiscoverSource?>(
-          segments: [
-            ButtonSegment(
-                value: DiscoverSource.bilibili, label: Text(L.t('tab_bili'))),
-            ButtonSegment(
-                value: DiscoverSource.youtube, label: Text(L.t('tab_yt'))),
-            ButtonSegment(value: null, label: Text(L.t('go'))),
+        // Manual region logic: domestic = Bilibili-first,
+        // overseas = YouTube-first. One box either way.
+        Row(
+          children: [
+            Expanded(
+              child: SegmentedButton<RegionMode>(
+                segments: [
+                  ButtonSegment(
+                    value: RegionMode.domestic,
+                    label: Text(L.t('region_domestic')),
+                  ),
+                  ButtonSegment(
+                    value: RegionMode.overseas,
+                    label: Text(L.t('region_overseas')),
+                  ),
+                ],
+                selected: {store.regionMode},
+                onSelectionChanged: (v) {
+                  setState(() => store.regionMode = v.first);
+                  store.save();
+                },
+              ),
+            ),
           ],
-          selected: {_effectiveSrc},
-          onSelectionChanged: (v) => setState(() {
-            _src = v.first;
-            _srcTouched = true;
-          }),
         ),
-        const SizedBox(height: 10),
-        if (_effectiveSrc != null) ...[
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final q in (_effectiveSrc == DiscoverSource.bilibili
-                ? bilibiliCategories
-                : youtubeCategories))
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final q
+                in (store.regionMode == RegionMode.domestic
+                    ? bilibiliCategories
+                    : youtubeCategories))
               ActionChip(
                 label: Text(q),
                 onPressed: () {
@@ -663,14 +720,14 @@ class _HomeTabState extends State<_HomeTab> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                        builder: (_) => SearchPage(
-                            initialQuery: q, initialSource: _effectiveSrc!)),
+                      builder: (_) => SearchPage(initialQuery: q),
+                    ),
                   );
                 },
               ),
-          ]),
-          const SizedBox(height: 10),
-        ],
+          ],
+        ),
+        const SizedBox(height: 10),
         // Compact listen/search row (prototype pill).
         Row(
           children: [
@@ -678,11 +735,7 @@ class _HomeTabState extends State<_HomeTab> {
               child: TextField(
                 controller: _ctrl,
                 decoration: InputDecoration(
-                  hintText: _effectiveSrc == DiscoverSource.bilibili
-                      ? L.t('hint_bili')
-                      : _effectiveSrc == DiscoverSource.youtube
-                          ? L.t('hint_yt')
-                          : L.t('hint_want'),
+                  hintText: L.t('aggregate_hint'),
                   isDense: true,
                   suffixIcon: _ctrl.text.isEmpty
                       ? null
@@ -713,13 +766,7 @@ class _HomeTabState extends State<_HomeTab> {
                 ),
               ),
               onPressed: _busy ? null : _go,
-              child: Text(_busy
-                  ? '…'
-                  : _effectiveSrc == DiscoverSource.bilibili
-                      ? L.t('tab_bili')
-                      : _effectiveSrc == DiscoverSource.youtube
-                          ? L.t('tab_yt')
-                          : L.t('go')),
+              child: Text(_busy ? '…' : L.t('go')),
             ),
           ],
         ),
@@ -732,31 +779,39 @@ class _HomeTabState extends State<_HomeTab> {
         ),
         if ((store.searchHistory[_historyTab] ?? const []).isNotEmpty) ...[
           const SizedBox(height: 10),
-          Row(children: [
-            const Icon(Icons.history, size: 16),
-            const SizedBox(width: 6),
-            Text(L.t('search_history'),
-                style: Theme.of(context).textTheme.labelMedium),
-            const Spacer(),
-            TextButton(
-              onPressed: () {
-                store.clearSearchHistory(_historyTab);
-                store.save();
-                setState(() {});
-              },
-              child: Text(L.t('clear_history')),
-            ),
-          ]),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final q in store.searchHistory[_historyTab]!)
-              ActionChip(
-                label: Text(q),
-                onPressed: () {
-                  _ctrl.text = q;
-                  _go();
-                },
+          Row(
+            children: [
+              const Icon(Icons.history, size: 16),
+              const SizedBox(width: 6),
+              Text(
+                L.t('search_history'),
+                style: Theme.of(context).textTheme.labelMedium,
               ),
-          ]),
+              const Spacer(),
+              TextButton(
+                onPressed: () {
+                  store.clearSearchHistory(_historyTab);
+                  store.save();
+                  setState(() {});
+                },
+                child: Text(L.t('clear_history')),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final q in store.searchHistory[_historyTab]!)
+                ActionChip(
+                  label: Text(q),
+                  onPressed: () {
+                    _ctrl.text = q;
+                    _go();
+                  },
+                ),
+            ],
+          ),
         ],
         if (store.recent.isNotEmpty) ...[
           const SizedBox(height: 22),
@@ -833,10 +888,16 @@ class _HomeTabState extends State<_HomeTab> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: _art(e.artwork),
-              title: Text(e.title,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(oftenSubtitle(e, zh: L.isZh),
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(
+                e.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                oftenSubtitle(e, zh: L.isZh),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               trailing: const Icon(Icons.play_circle_outline),
               onTap: () => _openOften(e),
             ),
@@ -1157,6 +1218,8 @@ class _LibraryTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
+        const _OfflineCacheSection(),
+        const SizedBox(height: 16),
         _section(context, L.t('local_files')),
         if (store.localTracks.isEmpty && store.books.isEmpty)
           Padding(
@@ -1245,6 +1308,36 @@ class _SettingsTab extends StatelessWidget {
             store.save();
           },
         ),
+        const SizedBox(height: 16),
+        _section(context, L.t('region_mode')),
+        SegmentedButton<RegionMode>(
+          segments: [
+            ButtonSegment(
+              value: RegionMode.domestic,
+              label: Text(L.t('region_domestic')),
+            ),
+            ButtonSegment(
+              value: RegionMode.overseas,
+              label: Text(L.t('region_overseas')),
+            ),
+          ],
+          selected: {store.regionMode},
+          onSelectionChanged: (v) {
+            store.regionMode = v.first;
+            store.save();
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            store.regionMode == RegionMode.domestic
+                ? L.t('region_note_domestic')
+                : L.t('region_note_overseas'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        const SizedBox(height: 16),
+        const _CacheFolderSettings(),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(L.t('auto_continue')),
@@ -1346,6 +1439,177 @@ class _SettingsTab extends StatelessWidget {
   }
 }
 
+/// Offline cache in My Library: cached episodes play locally,
+/// no network. Index lives in the cache folder itself.
+class _OfflineCacheSection extends StatefulWidget {
+  const _OfflineCacheSection();
+  @override
+  State<_OfflineCacheSection> createState() => _OfflineCacheSectionState();
+}
+
+class _OfflineCacheSectionState extends State<_OfflineCacheSection> {
+  late Future<List<CachedTrack>> _future = offlineCache().list();
+
+  void _reload() => setState(() => _future = offlineCache().list());
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _section(context, L.t('offline_cache'))),
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: L.t('refresh'),
+              onPressed: _reload,
+            ),
+          ],
+        ),
+        FutureBuilder<List<CachedTrack>>(
+          future: _future,
+          builder: (context, snap) {
+            final items = snap.data ?? const <CachedTrack>[];
+            if (snap.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              );
+            }
+            if (items.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  L.t('cache_empty'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              );
+            }
+            final tracks = [
+              for (final item in items)
+                Track(
+                  id: item.track.id,
+                  title: item.track.title,
+                  subtitle: '${item.track.subtitle} · ${L.t('offline_cache')}',
+                  uri: item.track.uri,
+                  artwork: item.track.artwork,
+                  source: item.track.source,
+                  durationSec: item.track.durationSec,
+                  sourceUrl: item.track.sourceUrl,
+                ),
+            ];
+            return Column(
+              children: [
+                for (var i = 0; i < items.length; i++)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.download_done_outlined),
+                    title: Text(
+                      items[i].track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${items[i].track.subtitle} · ${formatCacheBytes(items[i].bytes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: L.t('delete'),
+                      onPressed: () async {
+                        await offlineCache().remove(items[i]);
+                        _reload();
+                      },
+                    ),
+                    onTap: () => player.playTracks(tracks, i),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Cache folder picker: user-chosen folder (index inside it), or
+/// the default app-documents folder. Changing folder does not
+/// delete the old one; new caches land in the new folder.
+class _CacheFolderSettings extends StatefulWidget {
+  const _CacheFolderSettings();
+  @override
+  State<_CacheFolderSettings> createState() => _CacheFolderSettingsState();
+}
+
+class _CacheFolderSettingsState extends State<_CacheFolderSettings> {
+  late Future<({int count, int bytes, String path})> _stats = offlineCache()
+      .stats();
+
+  void _reload() => setState(() => _stats = offlineCache().stats());
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _section(context, L.t('cache_folder')),
+        FutureBuilder<({int count, int bytes, String path})>(
+          future: _stats,
+          builder: (context, snap) {
+            final stats = snap.data;
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(
+                store.cacheDir == null || store.cacheDir!.isEmpty
+                    ? L.t('cache_default')
+                    : store.cacheDir!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                stats == null
+                    ? '…'
+                    : '${L.t('cache_stats').replaceAll('{n}', '${stats.count}').replaceAll('{size}', formatCacheBytes(stats.bytes))}\n${stats.path}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          },
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.folder_open_outlined),
+              label: Text(L.t('cache_choose')),
+              onPressed: () async {
+                final uri = await FilePicker.pickDirectory();
+                if (uri == null || uri.scheme != 'file') return;
+                store.cacheDir = uri.toFilePath();
+                await store.save();
+                _reload();
+              },
+            ),
+            if (store.cacheDir != null && store.cacheDir!.isNotEmpty)
+              TextButton(
+                onPressed: () async {
+                  store.cacheDir = null;
+                  await store.save();
+                  _reload();
+                },
+                child: Text(L.t('cache_reset')),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// BYO-key AI subtitle settings. Key/endpoint stored locally only.
 class _AiSettings extends StatefulWidget {
   const _AiSettings();
@@ -1403,34 +1667,44 @@ class _AiSettingsState extends State<_AiSettings> {
           ),
         ),
         _fieldLabel(L.t('ai_free_presets')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final preset in aiProviderPresets)
-            ActionChip(
-              label: Text(preset.name(L.isZh)),
-              onPressed: () => setState(() {
-                preset.applyTo(store.ai);
-                _endpoint.text = store.ai.endpoint;
-                _whisper.text = store.ai.whisperModel;
-                _chat.text = store.ai.chatModel;
-                _preset = preset;
-              }),
-            ),
-        ]),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in aiProviderPresets)
+              ActionChip(
+                label: Text(preset.name(L.isZh)),
+                onPressed: () => setState(() {
+                  preset.applyTo(store.ai);
+                  _endpoint.text = store.ai.endpoint;
+                  _whisper.text = store.ai.whisperModel;
+                  _chat.text = store.ai.chatModel;
+                  _preset = preset;
+                }),
+              ),
+          ],
+        ),
         if (_preset != null) ...[
           const SizedBox(height: 6),
-          Text(_preset!.note(L.isZh),
-              style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            _preset!.note(L.isZh),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           TextButton.icon(
             icon: const Icon(Icons.open_in_browser_outlined, size: 18),
             label: Text(L.t('ai_get_key')),
-            onPressed: () => launchUrl(Uri.parse(_preset!.signupUrl),
-                mode: LaunchMode.externalApplication),
+            onPressed: () => launchUrl(
+              Uri.parse(_preset!.signupUrl),
+              mode: LaunchMode.externalApplication,
+            ),
           ),
         ],
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(L.t('ai_free_note'),
-              style: Theme.of(context).textTheme.bodySmall),
+          child: Text(
+            L.t('ai_free_note'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
         _fieldLabel(L.t('ai_endpoint')),
         TextField(controller: _endpoint, keyboardType: TextInputType.url),
@@ -1505,7 +1779,6 @@ class _AiSettingsState extends State<_AiSettings> {
   }
 }
 
-
 /// No-account phone-PC sync via copyable sync code (merge import).
 class _SyncSettings extends StatelessWidget {
   const _SyncSettings();
@@ -1520,25 +1793,31 @@ class _SyncSettings extends StatelessWidget {
           title: Text(L.t('sync')),
           subtitle: Text(L.t('sync_sub')),
         ),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(
-            icon: const Icon(Icons.copy_outlined),
-            label: Text(L.t('sync_export')),
-            onPressed: () async {
-              await Clipboard.setData(
-                  ClipboardData(text: SyncBundle.encode(store)));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(L.t('sync_copied'))));
-              }
-            },
-          ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.content_paste_outlined),
-            label: Text(L.t('sync_import')),
-            onPressed: () => _import(context),
-          ),
-        ]),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              icon: const Icon(Icons.copy_outlined),
+              label: Text(L.t('sync_export')),
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: SyncBundle.encode(store)),
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(L.t('sync_copied'))));
+                }
+              },
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.content_paste_outlined),
+              label: Text(L.t('sync_import')),
+              onPressed: () => _import(context),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1561,23 +1840,28 @@ class _SyncSettings extends StatelessWidget {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(c, false),
-              child: Text(L.t('cancel'))),
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(L.t('cancel')),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: Text(L.t('confirm'))),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(L.t('confirm')),
+          ),
         ],
       ),
     );
     if (ok != true) return;
     try {
-      final counts =
-          SyncBundle.mergeInto(store, SyncBundle.decode(ctrl.text));
+      final counts = SyncBundle.mergeInto(store, SyncBundle.decode(ctrl.text));
       await store.save();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
             content: Text(
-                '${L.t('sync_done')}: +${counts['subscriptions']} ${L.t('subscriptions')} · +${counts['progress']} ${L.t('continue')}')));
+              '${L.t('sync_done')}: +${counts['subscriptions']} ${L.t('subscriptions')} · +${counts['progress']} ${L.t('continue')}',
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (context.mounted) {

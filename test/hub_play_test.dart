@@ -50,7 +50,8 @@ void main() {
       '喜马拉雅',
       '云听',
       '央视频',
-      '番茄',
+      '抖音精选',
+      '番茄畅听',
     ]);
     expect(
       classifyHubUrl('https://open.spotify.com/episode/x'),

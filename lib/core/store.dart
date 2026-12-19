@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'aggregate.dart';
 import 'ai.dart';
 import 'hub.dart';
 import 'models.dart';
@@ -32,8 +33,16 @@ class Store extends ChangeNotifier {
   List<String> interests = [];
   bool interestsChosen = false;
   bool autoContinueFeatured = true; // queue end -> 精选 continue
-  // Recent search keywords per home tab: bili|yt|want, newest first.
+  // Recent aggregate-search keywords under one key ('all'),
+  // newest first. Legacy bili|yt|want lists are merged on load.
   Map<String, List<String>> searchHistory = {};
+  // Manual domestic/overseas logic switch (source priority).
+  // Default follows UI language once; user choice persists and
+  // is never inferred from IP (travel/proxy would misclassify).
+  RegionMode regionMode = RegionMode.domestic;
+  // User-chosen offline cache folder; null = app documents
+  // /earstash-cache. Device-local path, excluded from sync.
+  String? cacheDir;
   // Cached subtitle lines (incl. translations) per track id, newest last.
   Map<String, List<SubtitleLine>> subtitleCache = {};
 
@@ -89,9 +98,7 @@ class Store extends ChangeNotifier {
         }
         bilingualSubtitles = (j['bilingualSubtitles'] as bool?) ?? true;
         lastUpdateCheckMs = (j['lastUpdateCheckMs'] as num?)?.toInt() ?? 0;
-        interests = ((j['interests'] as List?) ?? [])
-            .map((e) => '$e')
-            .toList();
+        interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
@@ -100,6 +107,26 @@ class Store extends ChangeNotifier {
             ((v as List?) ?? []).map((e) => '$e').toList(),
           ),
         );
+        // One aggregate box = one history. Merge legacy per-tab
+        // lists (want first, then bili/yt) deduped, capped.
+        if (!searchHistory.containsKey('all')) {
+          final merged = <String>[];
+          for (final tab in ['want', 'bili', 'yt']) {
+            for (final q in searchHistory[tab] ?? const <String>[]) {
+              if (!merged.any((e) => e.toLowerCase() == q.toLowerCase())) {
+                merged.add(q);
+              }
+            }
+          }
+          if (merged.isNotEmpty) {
+            searchHistory = {'all': merged.take(searchHistoryCap).toList()};
+          }
+        }
+        regionMode = regionModeFrom(
+          j['regionMode'] as String?,
+          zh: language == 'zh',
+        );
+        cacheDir = j['cacheDir'] as String?;
         subtitleCache = ((j['subtitleCache'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -185,6 +212,8 @@ class Store extends ChangeNotifier {
       'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
       'searchHistory': searchHistory,
+      'regionMode': regionMode.name,
+      'cacheDir': cacheDir,
       'subtitleCache': subtitleCache.map(
         (k, v) => MapEntry(k, v.map((e) => e.toJson()).toList()),
       ),
@@ -194,9 +223,12 @@ class Store extends ChangeNotifier {
 
   static const searchHistoryCap = 12;
 
-  /// Record a keyword under its tab (bili|yt|want): newest first,
-  /// deduped case-insensitively, capped. Links are not keywords.
+  /// Record an aggregate-search keyword: newest first, deduped
+  /// case-insensitively, capped. Links are not keywords. The
+  /// [tab] argument is kept for call-site compatibility; every
+  /// keyword lands in the single 'all' history.
   void addSearchHistory(String tab, String keyword) {
+    tab = 'all';
     final q = keyword.trim();
     if (q.isEmpty || q.contains('://') || q.length > 60) return;
     final list = searchHistory[tab] ??= [];
@@ -207,7 +239,7 @@ class Store extends ChangeNotifier {
     }
   }
 
-  void clearSearchHistory(String tab) => searchHistory.remove(tab);
+  void clearSearchHistory(String tab) => searchHistory.remove('all');
 
   void touchRecent(Track t) {
     recent.removeWhere((e) => e.id == t.id);

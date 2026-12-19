@@ -11,15 +11,16 @@ import '../core/link_resolver.dart';
 import '../core/models.dart';
 import '../core/rss.dart';
 import '../main.dart';
+import 'cache_actions.dart';
 import 'pages.dart';
 import 'player_page.dart';
 import 'search_page.dart';
 import 'share_actions.dart';
 
-/// Aggregation hub: visible platform entries （小宇宙/YouTube/
-/// Spotify/Apple/喜马拉雅/番茄）, collect links into one unified
-/// queue, OPML import, in-app play where public/compliant,
-/// official jump for Spotify/番茄.
+/// Aggregation hub: audio-only favorites （番茄畅听/抖音精选/
+/// 小宇宙/YouTube/Spotify/Apple/喜马拉雅…), collect links into
+/// one unified queue, OPML import, in-app play where
+/// public/compliant, official jump for collect-only platforms.
 class HubTab extends StatefulWidget {
   const HubTab({super.key});
   @override
@@ -44,11 +45,16 @@ class _HubTabState extends State<HubTab> {
       snack(context, L.t('hub_no_link'));
       return;
     }
-    final platform = classifyHubUrl(url);
+    final decision = hubImportDecision(url, contextText: _pasteCtrl.text);
+    if (!decision.accepted) {
+      snack(context, rejectReasonText(decision.reason));
+      return;
+    }
+    final platform = decision.platform;
     store.collections.removeWhere((e) => e.url == url);
     final item = CollectionItem(
       id: 'col:$url',
-      title: platform.name,
+      title: hubPlatformDisplayName(platform),
       url: url,
       platform: platform,
       addedAt: DateTime.now(),
@@ -57,7 +63,7 @@ class _HubTabState extends State<HubTab> {
     await store.save();
     _pasteCtrl.clear();
     if (!mounted) return;
-    snack(context, '${L.t('hub_added')} · ${platform.name}');
+    snack(context, '${L.t('hub_added')} · ${hubPlatformDisplayName(platform)}');
     if (play) await _playItem(item);
   }
 
@@ -74,7 +80,6 @@ class _HubTabState extends State<HubTab> {
       setState(() => _pasteCtrl.text = d.text!);
     }
   }
-
 
   Future<void> _openOfficial(String url) async {
     final ok = await launchUrl(
@@ -121,14 +126,23 @@ class _HubTabState extends State<HubTab> {
     if (saved != true) return;
     final url = LinkResolver.extractUrl(urlCtrl.text) ?? urlCtrl.text.trim();
     if (url.isEmpty) return;
-    final platform = classifyHubUrl(url);
+    final decision = hubImportDecision(
+      url,
+      contextText: '${info?.name ?? ''} ${urlCtrl.text} ${titleCtrl.text}',
+      intendedPlatform: info?.platform,
+    );
+    if (!decision.accepted) {
+      if (mounted) snack(context, rejectReasonText(decision.reason));
+      return;
+    }
+    final platform = decision.platform;
     store.collections.removeWhere((e) => e.url == url);
     store.collections.insert(
       0,
       CollectionItem(
         id: 'col:$url',
         title: titleCtrl.text.trim().isEmpty
-            ? (info?.name ?? platform.name)
+            ? (info?.name ?? hubPlatformDisplayName(platform))
             : titleCtrl.text.trim(),
         url: url,
         platform: platform,
@@ -226,11 +240,15 @@ class _HubTabState extends State<HubTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(L.t('hub_paste_title'),
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  L.t('hub_paste_title'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 4),
-                Text(L.t('hub_steps'),
-                    style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                  L.t('hub_steps'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _pasteCtrl,
@@ -241,36 +259,44 @@ class _HubTabState extends State<HubTab> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  OutlinedButton.icon(
-                    onPressed: _pasteClipboard,
-                    icon: const Icon(Icons.content_paste_outlined),
-                    label: Text(L.t('hub_paste_btn')),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => _importText(),
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                    label: Text(L.t('hub_import_btn')),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _importText(play: true),
-                    icon: const Icon(Icons.play_arrow_outlined),
-                    label: Text(L.t('hub_import_play')),
-                  ),
-                ]),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _pasteClipboard,
+                      icon: const Icon(Icons.content_paste_outlined),
+                      label: Text(L.t('hub_paste_btn')),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _importText(),
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: Text(L.t('hub_import_btn')),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _importText(play: true),
+                      icon: const Icon(Icons.play_arrow_outlined),
+                      label: Text(L.t('hub_import_play')),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
-                Row(children: [
-                  OutlinedButton.icon(
-                    onPressed: _demoImport,
-                    icon: const Icon(Icons.smart_display_outlined),
-                    label: Text(L.t('hub_demo')),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(L.t('hub_demo_note'),
-                        style: Theme.of(context).textTheme.bodySmall),
-                  ),
-                ]),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _demoImport,
+                      icon: const Icon(Icons.smart_display_outlined),
+                      label: Text(L.t('hub_demo')),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        L.t('hub_demo_note'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -393,7 +419,7 @@ class _HubTabState extends State<HubTab> {
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              '${item.platform.name} · ${item.url}',
+              '${hubPlatformDisplayName(item.platform)} · ${item.url}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

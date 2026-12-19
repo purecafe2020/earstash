@@ -12,6 +12,7 @@ import '../core/models.dart';
 import '../core/export.dart';
 import '../core/rss.dart';
 import '../main.dart';
+import 'cache_actions.dart';
 import 'player_page.dart';
 import 'share_actions.dart';
 
@@ -269,6 +270,14 @@ class _PodcastPageState extends State<PodcastPage> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                IconButton(
+                  icon: const Icon(Icons.download_for_offline_outlined),
+                  tooltip: L.t('cache_now'),
+                  onPressed: () => cacheTrackWithFeedback(
+                    context,
+                    _tracksFor([e]).single,
+                  ),
+                ),
                 IconButton(
                   icon: const Icon(Icons.playlist_add),
                   tooltip: L.t('add_to_playlist'),

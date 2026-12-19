@@ -52,7 +52,7 @@ void main() {
     expect(tracks.first.subtitle, startsWith('YouTube'));
   });
 
-  testWidgets('search page manual submit records history under its tab',
+  testWidgets('search page manual submit records unified history',
       (tester) async {
     app.store.searchHistory.clear();
     await tester.pumpWidget(MaterialApp(
@@ -64,14 +64,14 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(app.store.searchHistory['bili'], contains('鬼吹灯'));
-    // Change keyword inside the page and submit: must stay bili,
-    // not fall into want (home then showed no history).
+    expect(app.store.searchHistory['all'], contains('鬼吹灯'));
+    // Change keyword inside the page and submit: one history.
     await tester.enterText(find.byType(TextField).first, '三国演义');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    expect(app.store.searchHistory['bili']!.first, '三国演义');
+    expect(app.store.searchHistory['all']!.first, '三国演义');
     expect(app.store.searchHistory['want'], isNull);
+    expect(app.store.searchHistory['bili'], isNull);
     // History chips visible on the search page itself.
     expect(find.text('三国演义'), findsWidgets);
   });

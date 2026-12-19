@@ -18,7 +18,9 @@ VideoResult vr(String title, String platform) => VideoResult(
 );
 
 void main() {
-  testWidgets('bilibili chip shows only bilibili, tap plays', (tester) async {
+  testWidgets('aggregate filter chip shows only bilibili, tap plays', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -48,20 +50,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Apple Result'), findsOneWidget);
 
-    // The bug: clicking a Bilibili category kept Apple results below.
-    await tester.tap(find.widgetWithText(ChoiceChip, '有声小说').first);
+    // Aggregate results fetched once; the B站 filter chip only
+    // filters display, it must not refetch or keep Apple below.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'B站').first);
     await tester.pumpAndSettle();
     expect(find.text('B站有声小说结果'), findsOneWidget);
     expect(find.text('Apple Result'), findsNothing);
     expect(find.text('YouTube Result'), findsNothing);
-    expect(podcastCalls, 1, reason: 'dedicated chip must not search Apple');
+    expect(podcastCalls, 1, reason: 'filter chip must not refetch');
 
     await tester.tap(find.text('B站有声小说结果'));
     await tester.pumpAndSettle();
     expect(tapped?.platform, 'B站');
   });
 
-  testWidgets('youtube chip loading then error with retry', (tester) async {
+  testWidgets('aggregate category loading then youtube error with retry', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -84,12 +89,12 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'full audiobook'));
+    await tester.tap(find.widgetWithText(ActionChip, '有声小说').first);
     await tester.pump();
-    expect(find.textContaining('正在站内搜索'), findsOneWidget);
+    expect(find.textContaining('正在站内搜索'), findsWidgets);
     gate.completeError(Exception('HTTP 403'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('搜索失败'), findsOneWidget);
+    expect(find.textContaining('搜索失败'), findsWidgets);
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(find.text('YT Book'), findsOneWidget);
