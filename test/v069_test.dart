@@ -4,15 +4,33 @@ import 'package:earstash/core/web_audio_search.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('every dropdown source is directly searchable, both regions', () {
+  test('dropdown holds only directly searchable sources, both regions', () {
     for (final mode in RegionMode.values) {
       for (final s in searchSourceOptions(mode)) {
         if (s == SearchSource.aggregate) continue;
-        final searchable =
-            searchSourceSection(s) != null || WebAudioSearch.supports(s);
-        expect(searchable, isTrue, reason: '$mode $s must be searchable');
+        expect(
+          searchSourceSection(s),
+          isNotNull,
+          reason: '$mode $s must search directly, not via DuckDuckGo',
+        );
+        expect(WebAudioSearch.supports(s), isFalse, reason: '$mode $s');
+      }
+      // DuckDuckGo-only platforms fold into 聚合, never the dropdown.
+      for (final s in aggregateWebSources(mode)) {
+        expect(searchSourceOptions(mode), isNot(contains(s)));
+        expect(WebAudioSearch.supports(s), isTrue, reason: '$mode $s');
+        expect(
+          searchSourceFrom(s.name, mode),
+          SearchSource.aggregate,
+          reason: 'old stored $s falls back to aggregate',
+        );
       }
     }
+    expect(aggregateWebSources(RegionMode.domestic), [
+      SearchSource.yunting,
+      SearchSource.douyinJingxuan,
+    ]);
+    expect(aggregateWebSources(RegionMode.overseas), [SearchSource.spotify]);
   });
 
   test('fanqie removed as search source, hub collect unaffected', () {

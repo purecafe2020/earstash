@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../core/aggregate.dart';
 import '../core/discovery.dart';
@@ -20,14 +19,14 @@ import 'search_source_dropdown.dart';
 import 'share_actions.dart';
 
 /// Aggregate search: ONE box for keyword / link / RSS, with a
-/// source dropdown at its right end （聚合/B站/小宇宙/云听/
-/// 抖音精选… domestic; All/YouTube/Spotify/Apple Podcasts…
-/// overseas). 聚合 searches every audio source in parallel with
-/// region ordering; a picked source scopes the search to it.
-/// Closed platforms （云听/抖音精选/Spotify) have no
-/// public search API: DuckDuckGo web search filtered to their
-/// own content pages, tap to collect; paste-collect as fallback. Links resolve, feeds
-/// subscribe, collect-only platforms collect.
+/// source dropdown at its right end holding only directly
+/// searchable sources （聚合/B站/小宇宙/喜马拉雅 domestic;
+/// All/YouTube/Apple Podcasts… overseas). 聚合 searches every
+/// direct source in parallel with region ordering AND folds in
+/// DuckDuckGo results for closed platforms （云听/抖音精选
+/// domestic, Spotify overseas — official pages only, tap to
+/// collect); they get no dropdown entry of their own. Links
+/// resolve, feeds subscribe, collect-only platforms collect.
 enum DiscoverSource { all, bilibili, youtube }
 
 typedef PodcastFetcher = Future<List<PodcastSearchResult>> Function(String q);
@@ -77,13 +76,23 @@ class _SearchPageState extends State<SearchPage> {
   List<VideoResult> _yt = const [];
   String? _busyVideo;
   String? _busyCache;
-  late SearchSource _source =
-      widget.initialSearchSource ??
-      switch (widget.initialSource) {
-        DiscoverSource.bilibili => SearchSource.bilibili,
-        DiscoverSource.youtube => SearchSource.youtube,
-        DiscoverSource.all => _storedSource(),
-      };
+  late SearchSource _source = _normalizeSource(
+    widget.initialSearchSource ??
+        switch (widget.initialSource) {
+          DiscoverSource.bilibili => SearchSource.bilibili,
+          DiscoverSource.youtube => SearchSource.youtube,
+          DiscoverSource.all => _storedSource(),
+        },
+  );
+
+  /// Removed dropdown sources （云听/抖音精选/Spotify/番茄畅听）
+  /// fall back to 聚合， which already includes their web results.
+  /// Direct sources from the other region stay scoped (legacy
+  /// entry hints), only the dropdown display falls back.
+  SearchSource _normalizeSource(SearchSource source) =>
+      searchSourceCollectOnly(source) || source == SearchSource.fanqie
+      ? SearchSource.aggregate
+      : source;
 
   SearchSource _storedSource() {
     try {
@@ -218,8 +227,7 @@ class _SearchPageState extends State<SearchPage> {
     final gen = ++_gen;
     bool live() => mounted && gen == _gen;
     // A picked source fetches only its own section; 聚合 fetches
-    // all. Collect-only sources fetch nothing — the hint below
-    // asks for a pasted share link instead.
+    // all direct sections plus DuckDuckGo web results.
     final section = searchSourceSection(_source);
     bool wants(AggregateSection s) =>
         _source == SearchSource.aggregate || section == s;
@@ -235,24 +243,10 @@ class _SearchPageState extends State<SearchPage> {
       _yt = const [];
       _busy = wants(AggregateSection.podcast);
       _web = const [];
-      _webBusy = searchSourceCollectOnly(_source);
+      _webBusy = _source == SearchSource.aggregate;
       _biliBusy = wants(AggregateSection.bilibili);
       _ytBusy = wants(AggregateSection.youtube);
     });
-    if (searchSourceCollectOnly(_source)) {
-      // Closed platform, no public search API: DuckDuckGo web
-      // search filtered to its own content pages (collect only).
-      try {
-        final r = await WebAudioSearch.search(q, _source);
-        if (live()) setState(() => _web = r);
-      } catch (_) {
-        if (live()) setState(() => _web = const []);
-      } finally {
-        if (live()) setState(() => _webBusy = false);
-      }
-      return;
-    }
-
     Future<void> bili() async {
       try {
         if (widget.bilibiliFetcher != null) {
@@ -310,6 +304,26 @@ class _SearchPageState extends State<SearchPage> {
             if (live()) setState(() => _error = '$e');
           } finally {
             if (live()) setState(() => _busy = false);
+          }
+        }(),
+      if (_source == SearchSource.aggregate)
+        () async {
+          // DuckDuckGo folded into 聚合： closed platforms' official
+          // pages, collect-only. Failures never block direct results.
+          try {
+            final lists = await Future.wait([
+              for (final src in aggregateWebSources(_region))
+                WebAudioSearch.search(q, src)
+                    .then((r) => r.take(10).toList())
+                    .catchError((_) => const <WebAudioResult>[]),
+            ]);
+            if (live()) {
+              setState(() => _web = [for (final l in lists) ...l]);
+            }
+          } catch (_) {
+            if (live()) setState(() => _web = const []);
+          } finally {
+            if (live()) setState(() => _webBusy = false);
           }
         }(),
       if (wants(AggregateSection.openLibrary))
@@ -732,14 +746,20 @@ class _SearchPageState extends State<SearchPage> {
     ];
   }
 
-  List<Widget> _collectOnlySection() {
-    final label = searchSourceLabel(_source, zh: L.isZh);
+  List<Widget> _webSection() {
+    if (!_webBusy && _web.isEmpty) return const [];
+    final labels = aggregateWebSources(_region)
+        .map((src) => searchSourceLabel(src, zh: L.isZh))
+        .join(' / ');
     return [
       const SizedBox(height: 20),
-      Text(label, style: Theme.of(context).textTheme.titleMedium),
+      Text(
+        '$labels · DuckDuckGo',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
       const SizedBox(height: 8),
       Text(
-        L.t('source_collect_note').replaceAll('{source}', label),
+        L.t('source_collect_note').replaceAll('{source}', labels),
         style: Theme.of(context).textTheme.bodySmall,
       ),
       const SizedBox(height: 12),
@@ -749,9 +769,11 @@ class _SearchPageState extends State<SearchPage> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.bookmark_add_outlined),
           title: Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text('$label · DuckDuckGo'),
+          subtitle: Text(
+            '${searchSourceLabel(r.source, zh: L.isZh)} · DuckDuckGo',
+          ),
           onTap: () async {
-            final platform = searchSourceIntendedPlatform(_source);
+            final platform = searchSourceIntendedPlatform(r.source);
             store.collections.removeWhere((e) => e.url == r.url);
             store.collections.insert(
               0,
@@ -767,18 +789,6 @@ class _SearchPageState extends State<SearchPage> {
             if (mounted) snack(context, L.t('collected_official'));
           },
         ),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(
-        icon: const Icon(Icons.content_paste, size: 18),
-        label: Text(L.t('source_paste_collect')),
-        onPressed: () async {
-          final data = await Clipboard.getData(Clipboard.kTextPlain);
-          final text = data?.text?.trim() ?? '';
-          if (text.isEmpty) return;
-          _ctrl.text = text;
-          await _search();
-        },
-      ),
     ];
   }
 
@@ -910,9 +920,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
             ],
           ),
-          if (_searched && searchSourceCollectOnly(_source))
-            ..._collectOnlySection(),
-          if (_searched && !searchSourceCollectOnly(_source))
+          if (_searched)
             for (final section in aggregateSectionOrder(_region))
               if (_source == SearchSource.aggregate ||
                   searchSourceSection(_source) == section)
@@ -922,6 +930,7 @@ class _SearchPageState extends State<SearchPage> {
                   AggregateSection.podcast => _podcastSection(),
                   AggregateSection.openLibrary => _bookSection(),
                 },
+          if (_searched && _source == SearchSource.aggregate) ..._webSection(),
         ],
       ),
     );

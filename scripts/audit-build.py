@@ -279,10 +279,12 @@ check("search source: collect-only, no official-search card",
       and "searchSourceOfficialUrl" not in lib_src
       and "打开官方搜索" not in lib_src
       and "番茄畅听" in aggregate)
-check("search source: only directly searchable, fanqie removed+noted",
-      "SearchSource.fanqie,\n    SearchSource.douyinJingxuan" not in aggregate
-      and "removed from this list" in aggregate
-      and "Revisit and re-add" in aggregate
+check("search source: dropdown direct-only, duckduckgo folded into aggregate",
+      "SearchSource.yunting,\n    SearchSource.douyinJingxuan" not in aggregate.split("aggregateWebSources")[0]
+      and "SearchSource.spotify," not in aggregate.split("aggregateWebSources")[0]
+      and "aggregateWebSources" in aggregate
+      and "aggregateWebSources(_region)" in read("lib/ui/search_page.dart")
+      and "revisit and" in aggregate
       and "搜索来源取舍备注" in read("docs/aggregation-plan.md"))
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")

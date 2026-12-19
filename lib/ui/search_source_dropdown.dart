@@ -4,9 +4,9 @@ import '../core/aggregate.dart';
 import '../core/i18n.dart';
 
 /// Source picker sitting at the right end of the search box:
-/// 聚合 / B站 / 小宇宙 / 云听 / 抖音精选 … (domestic) or
-/// All / YouTube / Spotify / Apple Podcasts … (overseas).
-/// The user sees exactly which source will be searched.
+/// only directly searchable sources （聚合/B站/小宇宙/喜马拉雅
+/// domestic; All/YouTube/Apple Podcasts… overseas). Closed
+/// platforms live inside 聚合 via DuckDuckGo, no own entry.
 class SearchSourceDropdown extends StatelessWidget {
   const SearchSourceDropdown({
     super.key,

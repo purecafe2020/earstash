@@ -17,9 +17,14 @@ import 'aggregate.dart';
 /// revisit when an official public search/API appears or its
 /// indexing verifiably improves. Hub paste-collect remains.
 class WebAudioResult {
-  const WebAudioResult({required this.title, required this.url});
+  const WebAudioResult({
+    required this.title,
+    required this.url,
+    required this.source,
+  });
   final String title;
   final String url;
+  final SearchSource source;
 }
 
 class WebAudioSearch {
@@ -77,7 +82,13 @@ class WebAudioSearch {
       if (!accept(uri)) continue;
       final url = uri.toString();
       if (!seen.add(url)) continue;
-      out.add(WebAudioResult(title: _unescape(m.group(2)!).trim(), url: url));
+      out.add(
+        WebAudioResult(
+          title: _unescape(m.group(2)!).trim(),
+          url: url,
+          source: source,
+        ),
+      );
       if (out.length >= 20) break;
     }
     return out;

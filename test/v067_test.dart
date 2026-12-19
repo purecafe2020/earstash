@@ -13,21 +13,38 @@ void main() {
   test('dropdown options: domestic vs overseas, aggregate first', () {
     final domestic = searchSourceOptions(RegionMode.domestic);
     expect(domestic.first, SearchSource.aggregate);
-    expect(
-      domestic.map((s) => searchSourceLabel(s, zh: true)),
-      containsAll(['聚合', 'B站', '小宇宙', '云听', '抖音精选']),
-    );
-    // 番茄畅听 is not directly searchable: removed from dropdown.
-    expect(
-      domestic.map((s) => searchSourceLabel(s, zh: true)),
-      isNot(contains('番茄畅听')),
-    );
+    expect(domestic.map((s) => searchSourceLabel(s, zh: true)).toList(), [
+      '聚合',
+      'B站',
+      '小宇宙',
+      '喜马拉雅',
+    ]);
+    // DuckDuckGo-only / unsearchable sources get no dropdown entry:
+    // 聚合 already includes their web results.
+    for (final gone in ['番茄畅听', '云听', '抖音精选']) {
+      expect(
+        domestic.map((s) => searchSourceLabel(s, zh: true)),
+        isNot(contains(gone)),
+      );
+    }
+    expect(aggregateWebSources(RegionMode.domestic), [
+      SearchSource.yunting,
+      SearchSource.douyinJingxuan,
+    ]);
     final overseas = searchSourceOptions(RegionMode.overseas);
     expect(overseas.first, SearchSource.aggregate);
+    expect(overseas.map((s) => searchSourceLabel(s, zh: false)).toList(), [
+      'All',
+      'YouTube',
+      'Apple Podcasts',
+      'Podcasts',
+      'Audiobooks',
+    ]);
     expect(
       overseas.map((s) => searchSourceLabel(s, zh: false)),
-      containsAll(['All', 'YouTube', 'Spotify', 'Apple Podcasts']),
+      isNot(contains('Spotify')),
     );
+    expect(aggregateWebSources(RegionMode.overseas), [SearchSource.spotify]);
     // A source from the other region falls back to aggregate.
     expect(
       searchSourceFrom('youtube', RegionMode.domestic),
@@ -87,14 +104,24 @@ void main() {
     );
   });
 
-  test('source remembered per region and synced', () {
+  test('source remembered per region and synced; removed falls back', () {
     final a = Store()
-      ..setSearchSource(RegionMode.domestic, SearchSource.douyinJingxuan)
-      ..setSearchSource(RegionMode.overseas, SearchSource.spotify);
+      ..setSearchSource(RegionMode.domestic, SearchSource.bilibili)
+      ..setSearchSource(RegionMode.overseas, SearchSource.youtube);
     final b = Store();
     SyncBundle.mergeInto(b, SyncBundle.decode(SyncBundle.encode(a)));
-    expect(b.searchSourceFor(RegionMode.domestic), SearchSource.douyinJingxuan);
-    expect(b.searchSourceFor(RegionMode.overseas), SearchSource.spotify);
+    expect(b.searchSourceFor(RegionMode.domestic), SearchSource.bilibili);
+    expect(b.searchSourceFor(RegionMode.overseas), SearchSource.youtube);
+    // Old stored/synced DuckDuckGo-only selections fall back to 聚合.
+    final old = Store()
+      ..setSearchSource(RegionMode.domestic, SearchSource.douyinJingxuan)
+      ..setSearchSource(RegionMode.overseas, SearchSource.spotify);
+    expect(old.searchSourceFor(RegionMode.domestic), SearchSource.aggregate);
+    expect(old.searchSourceFor(RegionMode.overseas), SearchSource.aggregate);
+    expect(
+      searchSourceFrom('yunting', RegionMode.domestic),
+      SearchSource.aggregate,
+    );
   });
 
   test('button says 搜索/Search, not 想听', () {
@@ -106,68 +133,72 @@ void main() {
     L.lang = 'zh';
   });
 
-  testWidgets('dropdown scopes search; collect-only source has no jump card', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    app.store = Store()..regionMode = RegionMode.domestic;
-    L.lang = 'zh';
-    VideoResult vr(String t, String pf) => VideoResult(
-      title: t,
-      author: 'a',
-      duration: '1:00',
-      cover: null,
-      url: pf == 'B站'
-          ? 'https://www.bilibili.com/video/BV1GJ411x7h7'
-          : 'https://www.youtube.com/watch?v=abc',
-      platform: pf,
-    );
-    Widget page(SearchSource src) => MaterialApp(
-      home: SearchPage(
-        key: UniqueKey(),
-        initialQuery: '小说',
-        initialSearchSource: src,
-        podcastFetcher: (q) async => const [
-          PodcastSearchResult(
-            title: 'Apple Result',
-            author: 'A',
-            feedUrl: 'https://x/f',
-          ),
-        ],
-        bilibiliFetcher: (q) async => [vr('Bili Result', 'B站')],
-        youtubeFetcher: (q) async => [vr('YT Result', 'YouTube')],
-        bookFetcher: (q) async => const [],
-      ),
-    );
+  testWidgets(
+    'dropdown direct-only scopes search; removed source -> aggregate',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      app.store = Store()..regionMode = RegionMode.domestic;
+      L.lang = 'zh';
+      VideoResult vr(String t, String pf) => VideoResult(
+        title: t,
+        author: 'a',
+        duration: '1:00',
+        cover: null,
+        url: pf == 'B站'
+            ? 'https://www.bilibili.com/video/BV1GJ411x7h7'
+            : 'https://www.youtube.com/watch?v=abc',
+        platform: pf,
+      );
+      Widget page(SearchSource src) => MaterialApp(
+        home: SearchPage(
+          key: UniqueKey(),
+          initialQuery: '小说',
+          initialSearchSource: src,
+          podcastFetcher: (q) async => const [
+            PodcastSearchResult(
+              title: 'Apple Result',
+              author: 'A',
+              feedUrl: 'https://x/f',
+            ),
+          ],
+          bilibiliFetcher: (q) async => [vr('Bili Result', 'B站')],
+          youtubeFetcher: (q) async => [vr('YT Result', 'YouTube')],
+          bookFetcher: (q) async => const [],
+        ),
+      );
 
-    await tester.pumpWidget(page(SearchSource.aggregate));
-    await tester.pumpAndSettle();
-    expect(find.text('聚合'), findsOneWidget);
-    expect(find.text('搜索'), findsOneWidget);
-    expect(find.text('Bili Result'), findsOneWidget);
-    expect(find.text('YT Result'), findsOneWidget);
+      await tester.pumpWidget(page(SearchSource.aggregate));
+      await tester.pumpAndSettle();
+      expect(find.text('聚合'), findsOneWidget);
+      expect(find.text('搜索'), findsOneWidget);
+      expect(find.text('Bili Result'), findsOneWidget);
+      expect(find.text('YT Result'), findsOneWidget);
 
-    // Pick B站 from the dropdown at the right end of the box.
-    await tester.tap(find.text('聚合'));
-    await tester.pumpAndSettle();
-    expect(find.text('小宇宙'), findsOneWidget);
-    expect(find.text('番茄畅听'), findsNothing);
-    await tester.tap(find.text('B站').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Bili Result'), findsOneWidget);
-    expect(find.text('YT Result'), findsNothing);
-    expect(find.text('Apple Result'), findsNothing);
-    expect(
-      app.store.searchSourceFor(RegionMode.domestic),
-      SearchSource.bilibili,
-    );
+      // Pick B站 from the dropdown at the right end of the box.
+      await tester.tap(find.text('聚合'));
+      await tester.pumpAndSettle();
+      expect(find.text('小宇宙'), findsOneWidget);
+      expect(find.text('番茄畅听'), findsNothing);
+      expect(find.text('云听'), findsNothing);
+      expect(find.text('抖音精选'), findsNothing);
+      await tester.tap(find.text('B站').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Bili Result'), findsOneWidget);
+      expect(find.text('YT Result'), findsNothing);
+      expect(find.text('Apple Result'), findsNothing);
+      expect(
+        app.store.searchSourceFor(RegionMode.domestic),
+        SearchSource.bilibili,
+      );
 
-    await tester.pumpWidget(page(SearchSource.douyinJingxuan));
-    await tester.pumpAndSettle();
-    expect(find.text('打开官方搜索'), findsNothing);
-    expect(find.text('粘贴链接收藏'), findsOneWidget);
-    expect(find.text('Bili Result'), findsNothing);
-  });
+      // A removed source passed in normalizes to 聚合 (Duck included).
+      await tester.pumpWidget(page(SearchSource.douyinJingxuan));
+      await tester.pumpAndSettle();
+      expect(find.text('打开官方搜索'), findsNothing);
+      expect(find.text('聚合'), findsOneWidget);
+      expect(find.text('Bili Result'), findsOneWidget);
+    },
+  );
 }
