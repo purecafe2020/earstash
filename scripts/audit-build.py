@@ -274,9 +274,10 @@ check("search source: dropdown in box, button is 搜索/Search",
       and "searchSourceOptions" in aggregate
       and "'go': '搜索'" in read("lib/core/i18n.dart")
       and "'go': 'Search'" in read("lib/core/i18n.dart"))
-check("search source: official-only sources never fake in-app search",
-      "searchSourceOfficialOnly" in aggregate
-      and "searchSourceOfficialUrl" in aggregate
+check("search source: collect-only, no official-search card",
+      "searchSourceCollectOnly" in aggregate
+      and "searchSourceOfficialUrl" not in lib_src
+      and "打开官方搜索" not in lib_src
       and "番茄畅听" in aggregate)
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")

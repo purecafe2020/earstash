@@ -172,7 +172,7 @@ String searchSourceLabel(SearchSource source, {required bool zh}) =>
     };
 
 /// In-app result section for a source; null for aggregate (all
-/// sections) and for official-only sources.
+/// sections) and for collect-only sources.
 AggregateSection? searchSourceSection(SearchSource source) => switch (source) {
   SearchSource.bilibili => AggregateSection.bilibili,
   SearchSource.youtube => AggregateSection.youtube,
@@ -184,27 +184,19 @@ AggregateSection? searchSourceSection(SearchSource source) => switch (source) {
   _ => null,
 };
 
-/// Closed platforms with no public search API: selecting them
-/// searches on the official site/app, then the user shares the
-/// link back to collect. Never parsed, never faked as in-app.
-bool searchSourceOfficialOnly(SearchSource source) => switch (source) {
+/// Closed platforms with no compliant public search route
+/// （云听/番茄畅听/抖音精选/Spotify: signed/private APIs or
+/// credential-gated catalogs only). Selecting them does NOT
+/// fake in-app search and does NOT jump to official search:
+/// the user pastes a share link here to collect it, then opens
+/// it officially from the collection. Never parsed.
+bool searchSourceCollectOnly(SearchSource source) => switch (source) {
   SearchSource.yunting ||
   SearchSource.fanqie ||
   SearchSource.douyinJingxuan ||
   SearchSource.spotify => true,
   _ => false,
 };
-
-String searchSourceOfficialUrl(SearchSource source, String query) {
-  final q = Uri.encodeComponent(query.trim());
-  return switch (source) {
-    SearchSource.spotify => 'https://open.spotify.com/search/$q',
-    SearchSource.yunting => 'https://www.radio.cn/',
-    SearchSource.fanqie => 'https://fanqienovel.com/',
-    SearchSource.douyinJingxuan => 'https://www.douyin.com/',
-    _ => '',
-  };
-}
 
 /// Hub platform a pasted link belongs to when this source is
 /// selected, so e.g. a Douyin link pasted under 抖音精选 collects

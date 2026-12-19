@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/aggregate.dart';
 import '../core/discovery.dart';
@@ -24,9 +23,10 @@ import 'share_actions.dart';
 /// 番茄畅听… domestic; All/YouTube/Spotify/Apple Podcasts…
 /// overseas). 聚合 searches every audio source in parallel with
 /// region ordering; a picked source scopes the search to it.
-/// Closed platforms （云听/番茄畅听/抖音精选/Spotify) honestly
-/// search officially, then collect the shared link. Links
-/// resolve, feeds subscribe, collect-only platforms collect.
+/// Closed platforms （云听/番茄畅听/抖音精选/Spotify) have no
+/// compliant public search route: no official-search jump card,
+/// just paste a share link to collect. Links resolve, feeds
+/// subscribe, collect-only platforms collect.
 enum DiscoverSource { all, bilibili, youtube }
 
 typedef PodcastFetcher = Future<List<PodcastSearchResult>> Function(String q);
@@ -215,8 +215,8 @@ class _SearchPageState extends State<SearchPage> {
     final gen = ++_gen;
     bool live() => mounted && gen == _gen;
     // A picked source fetches only its own section; 聚合 fetches
-    // all. Official-only sources fetch nothing — the official
-    // search card below explains and jumps.
+    // all. Collect-only sources fetch nothing — the hint below
+    // asks for a pasted share link instead.
     final section = searchSourceSection(_source);
     bool wants(AggregateSection s) =>
         _source == SearchSource.aggregate || section == s;
@@ -234,7 +234,7 @@ class _SearchPageState extends State<SearchPage> {
       _biliBusy = wants(AggregateSection.bilibili);
       _ytBusy = wants(AggregateSection.youtube);
     });
-    if (searchSourceOfficialOnly(_source)) return;
+    if (searchSourceCollectOnly(_source)) return;
 
     Future<void> bili() async {
       try {
@@ -715,45 +715,27 @@ class _SearchPageState extends State<SearchPage> {
     ];
   }
 
-  List<Widget> _officialSection() {
-    final q = _ctrl.text.trim();
+  List<Widget> _collectOnlySection() {
     final label = searchSourceLabel(_source, zh: L.isZh);
     return [
       const SizedBox(height: 20),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Text(L.t('source_official_note').replaceAll('{source}', label)),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  FilledButton.icon(
-                    icon: const Icon(Icons.open_in_new, size: 18),
-                    label: Text(L.t('source_official_open')),
-                    onPressed: () => launchUrl(
-                      Uri.parse(searchSourceOfficialUrl(_source, q)),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.copy, size: 18),
-                    label: Text(L.t('source_copy_keyword')),
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: q));
-                      if (mounted) snack(context, q);
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+      Text(label, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      Text(
+        L.t('source_collect_note').replaceAll('{source}', label),
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.content_paste, size: 18),
+        label: Text(L.t('source_paste_collect')),
+        onPressed: () async {
+          final data = await Clipboard.getData(Clipboard.kTextPlain);
+          final text = data?.text?.trim() ?? '';
+          if (text.isEmpty) return;
+          _ctrl.text = text;
+          await _search();
+        },
       ),
     ];
   }
@@ -886,9 +868,9 @@ class _SearchPageState extends State<SearchPage> {
                 ),
             ],
           ),
-          if (_searched && searchSourceOfficialOnly(_source))
-            ..._officialSection(),
-          if (_searched && !searchSourceOfficialOnly(_source))
+          if (_searched && searchSourceCollectOnly(_source))
+            ..._collectOnlySection(),
+          if (_searched && !searchSourceCollectOnly(_source))
             for (final section in aggregateSectionOrder(_region))
               if (_source == SearchSource.aggregate ||
                   searchSourceSection(_source) == section)

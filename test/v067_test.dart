@@ -34,22 +34,17 @@ void main() {
     );
   });
 
-  test('official-only sources jump officially, never parse', () {
+  test('collect-only sources: no official search, never parse', () {
     for (final s in [
       SearchSource.yunting,
       SearchSource.fanqie,
       SearchSource.douyinJingxuan,
       SearchSource.spotify,
     ]) {
-      expect(searchSourceOfficialOnly(s), isTrue, reason: '$s');
+      expect(searchSourceCollectOnly(s), isTrue, reason: '$s');
       expect(searchSourceSection(s), isNull);
-      expect(searchSourceOfficialUrl(s, '鬼吹灯'), startsWith('https://'));
     }
-    expect(
-      searchSourceOfficialUrl(SearchSource.spotify, 'a b'),
-      'https://open.spotify.com/search/a%20b',
-    );
-    expect(searchSourceOfficialOnly(SearchSource.bilibili), isFalse);
+    expect(searchSourceCollectOnly(SearchSource.bilibili), isFalse);
     expect(
       searchSourceSection(SearchSource.bilibili),
       AggregateSection.bilibili,
@@ -106,7 +101,7 @@ void main() {
     L.lang = 'zh';
   });
 
-  testWidgets('dropdown scopes search; official source shows jump card', (
+  testWidgets('dropdown scopes search; collect-only source has no jump card', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 2400);
@@ -166,7 +161,8 @@ void main() {
 
     await tester.pumpWidget(page(SearchSource.fanqie));
     await tester.pumpAndSettle();
-    expect(find.text('打开官方搜索'), findsOneWidget);
+    expect(find.text('打开官方搜索'), findsNothing);
+    expect(find.text('粘贴链接收藏'), findsOneWidget);
     expect(find.text('Bili Result'), findsNothing);
   });
 }

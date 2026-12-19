@@ -272,9 +272,8 @@ class L {
       'reject_non_audio': '这不是有声资源，Earstash 只收能听的内容。',
       'collected_official': '已收藏，点开官方播放',
       'search_source': '搜索来源',
-      'source_official_note': '{source} 没有公开搜索接口：在官方站/App 搜到后，分享链接粘贴回来即可收藏。',
-      'source_official_open': '打开官方搜索',
-      'source_copy_keyword': '复制关键词',
+      'source_collect_note': '{source} 不支持站内搜索：把分享链接粘贴到上面的框里即可收藏，收藏后点开官方播放。',
+      'source_paste_collect': '粘贴链接收藏',
     },
     'en': {
       'app': 'Earstash',
@@ -556,9 +555,8 @@ class L {
           'Not audio. Earstash only collects what you can hear.',
       'collected_official': 'Collected; tap to open officially',
       'search_source': 'Search source',
-      'source_official_note': '{source} has no public search API: find it in the official app/site, then paste the share link back to collect it.',
-      'source_official_open': 'Open official search',
-      'source_copy_keyword': 'Copy keyword',
+      'source_collect_note': '{source} has no in-app search: paste a share link in the box above to collect it, then open it officially from your collection.',
+      'source_paste_collect': 'Paste link to collect',
     },
   };
 }
