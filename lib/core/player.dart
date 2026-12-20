@@ -339,6 +339,42 @@ class PlaybackProbe {
   }
 }
 
+/// Mid-playback interruption watchdog (pure, testable): frequent
+/// network drops used to leave the player buffering forever or
+/// silently stopped, with no error and no resume. Reconnect when
+/// playing but position has not advanced for [stallLimit], unless
+/// paused / near the end / already reconnecting.
+bool shouldReconnect({
+  required bool playing,
+  required bool buffering,
+  required Duration position,
+  required Duration? lastPosition,
+  required DateTime now,
+  required DateTime? lastAdvanceAt,
+  Duration? duration,
+  bool reconnecting = false,
+  Duration stallLimit = const Duration(seconds: 15),
+}) {
+  if (!playing || reconnecting || lastAdvanceAt == null) return false;
+  if (duration != null &&
+      duration > Duration.zero &&
+      position >= duration - const Duration(seconds: 3)) {
+    return false;
+  }
+  return now.difference(lastAdvanceAt) >= stallLimit;
+}
+
+/// Backoff for reconnect attempts: 1/2/4/8/15s, then give up
+/// honestly (null) instead of looping forever.
+Duration? reconnectDelay(int attempt) => switch (attempt) {
+      0 => const Duration(seconds: 1),
+      1 => const Duration(seconds: 2),
+      2 => const Duration(seconds: 4),
+      3 => const Duration(seconds: 8),
+      4 => const Duration(seconds: 15),
+      _ => null,
+    };
+
 class PlayerController extends ChangeNotifier {
   final Store store;
   EarHandler? handler;
@@ -429,6 +465,12 @@ class PlayerController extends ChangeNotifier {
   bool sleepAfterEpisode = false;
   String? _sleepAfterTrackId;
   Timer? _progressTimer;
+  // Interruption watchdog state.
+  Duration? _lastAdvancePos;
+  DateTime? _lastAdvanceAt;
+  bool _reconnecting = false;
+  int _reconnectAttempt = 0;
+  bool get reconnecting => _reconnecting;
 
   // TTS state
   final FlutterTts _tts = FlutterTts();
@@ -528,8 +570,19 @@ class PlayerController extends ChangeNotifier {
     });
     _p.playingStream.listen((_) => notifyListeners());
     _p.positionStream.listen((pos) {
+      if (_lastAdvancePos == null || pos != _lastAdvancePos) {
+        _lastAdvancePos = pos;
+        _lastAdvanceAt = DateTime.now();
+        _reconnectAttempt = 0;
+      }
       notifyListeners();
       _checkTrackEnd(pos);
+    });
+    // Mid-playback network error: reconnect at the saved position
+    // instead of dying silently (frequent-interruption fix).
+    _p.playbackEventStream.listen((_) {}, onError: (Object e) {
+      diag('playback error, reconnecting: $e');
+      unawaited(_reconnect('error'));
     });
     try {
       // No TTS engine on some Android devices: don't let it block.
@@ -541,7 +594,24 @@ class PlayerController extends ChangeNotifier {
       _saveProgress();
       // Position stream goes silent when parked at the end; the
       // timer still gets a chance to run the end watchdog.
-      if (handler != null && !isTts) _checkTrackEnd(_p.position);
+      if (handler != null && !isTts) {
+        _checkTrackEnd(_p.position);
+        if (shouldReconnect(
+          playing: _p.playing,
+          buffering:
+              _p.processingState == ProcessingState.buffering ||
+                  _p.processingState == ProcessingState.loading,
+          position: _p.position,
+          lastPosition: _lastAdvancePos,
+          now: DateTime.now(),
+          lastAdvanceAt: _lastAdvanceAt,
+          duration: _p.duration,
+          reconnecting: _reconnecting,
+        )) {
+          diag('stall watchdog: position stuck ${_p.position}');
+          unawaited(_reconnect('stall'));
+        }
+      }
     });
     notifyListeners();
   }
@@ -592,6 +662,65 @@ class PlayerController extends ChangeNotifier {
     return ok;
   }
 
+  /// Reconnect after interruption: keep queue/index, reload the
+  /// current track (re-resolving signed URLs when possible) and
+  /// seek back to where it stopped. Backoff-capped; final failure
+  /// surfaces in [lastError] instead of silent death.
+  Future<void> _reconnect(String why) async {
+    if (_reconnecting || current == null || isTts) return;
+    final delay = reconnectDelay(_reconnectAttempt);
+    if (delay == null) {
+      lastError = PlaybackProbe.friendlyError(
+          TimeoutException('reconnect exhausted'));
+      notifyListeners();
+      return;
+    }
+    _reconnecting = true;
+    _reconnectAttempt++;
+    final pos = handler?.player.position ?? Duration.zero;
+    if (pos > Duration.zero) _saveProgress();
+    diag('reconnect attempt $_reconnectAttempt ($why) at $pos in $delay');
+    notifyListeners();
+    try {
+      await Future<void>.delayed(delay);
+      await _startCurrent(resume: true);
+      if (pos > Duration.zero && handler != null) {
+        await handler!.player.seek(pos);
+      }
+      await handler?.player.play();
+      lastError = null;
+      _lastAdvanceAt = DateTime.now();
+    } catch (e) {
+      diag('reconnect failed: $e');
+      _reconnecting = false;
+      unawaited(_reconnect(why));
+      return;
+    }
+    _reconnecting = false;
+    notifyListeners();
+  }
+
+  /// Cache-while-play: after a remote track starts, download it
+  /// (and only it) into the offline cache in the background, so
+  /// the next interruption / replay is local. Failures are silent
+  /// diagnostics only; playback is never blocked on caching.
+  void _cacheWhilePlaying(Track t) {
+    final uri = Uri.tryParse(t.uri.trim());
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return;
+    }
+    unawaited(() async {
+      try {
+        final cache = OfflineCache(folderPath: store.cacheDir);
+        if (await cache.lookup(t) != null) return;
+        await cache.cacheTrack(t);
+        diag('cache-while-play done ${t.id}');
+      } catch (e) {
+        diag('cache-while-play skipped: $e');
+      }
+    }());
+  }
+
   Future<void> _startCurrent({bool resume = true}) async {
     var t = current;
     if (t == null) return;
@@ -613,6 +742,7 @@ class PlayerController extends ChangeNotifier {
     }
     try {
       await _startTrack(t, resume: resume);
+      _cacheWhilePlaying(t);
     } catch (e) {
       if (t.sourceUrl == null || t.uri.trim().isEmpty) rethrow;
       // Fresh lazy resolve already probed the whole mirror chain;
@@ -625,6 +755,7 @@ class PlayerController extends ChangeNotifier {
       diag('re-resolve after start failure: $e');
       final fresh = await _resolveLazy(t);
       await _startTrack(fresh, resume: resume);
+      _cacheWhilePlaying(fresh);
     }
   }
 
