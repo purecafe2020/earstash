@@ -18,6 +18,7 @@ import '../core/export.dart';
 import '../core/feed_labels.dart';
 import '../core/discovery.dart';
 import '../core/home_layout.dart';
+import '../core/large_screen.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
@@ -62,6 +63,14 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final large = LargeScreen.resolve(
+        store.largeScreenMode, LargeScreen.detected.value);
+    final destinations = <(IconData, String)>[
+      (Icons.home_outlined, L.t('home')),
+      (Icons.hub_outlined, L.t('hub')),
+      (Icons.library_music_outlined, L.t('library')),
+      (Icons.settings_outlined, L.t('settings')),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Earstash'),
@@ -92,7 +101,24 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      body: AnimatedBuilder(
+      body: Row(children: [
+        // TV/car: side rail (D-pad friendly, no bottom bar to reach
+        // past the mini player); phone/tablet keep bottom bar.
+        if (large)
+          NavigationRail(
+            selectedIndex: _tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            labelType: NavigationRailLabelType.all,
+            minWidth: 92,
+            destinations: [
+              for (final d in destinations)
+                NavigationRailDestination(
+                    icon: Icon(d.$1, size: 30), label: Text(d.$2)),
+            ],
+          ),
+        if (large) const VerticalDivider(width: 1),
+        Expanded(
+            child: AnimatedBuilder(
         animation: Listenable.merge([store, player]),
         builder: (context, _) => Column(
           children: [
@@ -129,29 +155,18 @@ class _HomeShellState extends State<HomeShell> {
             if (player.current != null) const MiniPlayer(),
           ],
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            label: L.t('home'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.hub_outlined),
-            label: L.t('hub'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.library_music_outlined),
-            label: L.t('library'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.settings_outlined),
-            label: L.t('settings'),
-          ),
-        ],
-      ),
+            )),
+      ]),
+      bottomNavigationBar: large
+          ? null
+          : NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: [
+                for (final d in destinations)
+                  NavigationDestination(icon: Icon(d.$1), label: d.$2),
+              ],
+            ),
     );
   }
 }
@@ -1381,6 +1396,25 @@ class _SettingsTab extends StatelessWidget {
             store.themeMode = s.first;
             store.save();
           },
+        ),
+        const SizedBox(height: 16),
+        _section(context, L.t('large_screen')),
+        SegmentedButton<String>(
+          segments: [
+            ButtonSegment(value: 'auto', label: Text(L.t('large_auto'))),
+            ButtonSegment(value: 'on', label: Text(L.t('large_on'))),
+            ButtonSegment(value: 'off', label: Text(L.t('large_off'))),
+          ],
+          selected: {store.largeScreenMode},
+          onSelectionChanged: (v) {
+            store.largeScreenMode = v.first;
+            store.save();
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(L.t('large_note'),
+              style: Theme.of(context).textTheme.bodySmall),
         ),
         const SizedBox(height: 16),
         _section(context, L.t('language')),

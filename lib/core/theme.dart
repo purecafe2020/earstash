@@ -76,6 +76,8 @@ class AppTheme {
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
+      // D-pad (TV remote) focus must be obvious from the sofa.
+      focusColor: accent.withValues(alpha: 0.22),
       cardColor: panel,
       dividerColor: border,
       appBarTheme: AppBarTheme(

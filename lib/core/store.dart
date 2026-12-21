@@ -22,6 +22,7 @@ class Store extends ChangeNotifier {
   List<Track> recent = []; // continue-listening, most recent first
   List<CollectionItem> collections = []; // aggregation hub收藏
   String themeMode = 'system'; // system|light|dark
+  String largeScreenMode = 'auto'; // auto|on|off (TV/car)
   String language = 'zh';
   double speed = 1.0;
   AiConfig ai = AiConfig();
@@ -119,6 +120,7 @@ class Store extends ChangeNotifier {
             )
             .toList();
         themeMode = (j['themeMode'] as String?) ?? 'system';
+        largeScreenMode = (j['largeScreenMode'] as String?) ?? 'auto';
         language = (j['language'] as String?) ?? 'zh';
         speed = (j['speed'] as num?)?.toDouble() ?? 1.0;
         if (j['ai'] is Map) {
@@ -239,6 +241,7 @@ class Store extends ChangeNotifier {
       'recent': recent.map((e) => e.toJson()).toList(),
       'collections': collections.map((e) => e.toJson()).toList(),
       'themeMode': themeMode,
+      'largeScreenMode': largeScreenMode,
       'language': language,
       'speed': speed,
       'ai': ai.toJson(),

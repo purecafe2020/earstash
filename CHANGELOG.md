@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Large-screen TV/car mode: Android TV (Leanback launcher + banner,
+  UiMode detect) and car head units get side navigation rail,
+  1.3x text, obvious D-pad focus; Settings auto/on/off override for
+  boxes/head units that report as phones. Phone/tablet unchanged.
+
 - Search: only directly searchable sources stay in the dropdown
   (public API/directory or DuckDuckGo-indexed official pages:
   云听/抖音精选/Spotify). 番茄畅听 removed as a search source —

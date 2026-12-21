@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'core/i18n.dart';
+import 'core/large_screen.dart';
 import 'core/player.dart';
 import 'core/store.dart';
 import 'core/theme.dart';
@@ -32,6 +33,7 @@ Future<void> _bootstrap() async {
     // Store.load already falls back to a clean state on corrupt data;
     // a timeout/IO error here must not block the UI either.
   }
+  await LargeScreen.detect();
   await player.init();
 }
 
@@ -41,7 +43,7 @@ class EarstashApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge([store, LargeScreen.detected]),
       builder: (context, _) {
         L.lang = store.language;
         return MaterialApp(
@@ -53,6 +55,18 @@ class EarstashApp extends StatelessWidget {
             'light' => ThemeMode.light,
             'dark' => ThemeMode.dark,
             _ => ThemeMode.system,
+          },
+          // TV/car: bigger text for sofa / driving distance.
+          builder: (context, child) {
+            final large = LargeScreen.resolve(
+                store.largeScreenMode, LargeScreen.detected.value);
+            if (!large || child == null) return child ?? const SizedBox();
+            final mq = MediaQuery.of(context);
+            return MediaQuery(
+              data: mq.copyWith(
+                  textScaler: const TextScaler.linear(1.3)),
+              child: child,
+            );
           },
           home: const HomeShell(),
         );

@@ -286,6 +286,13 @@ check("search source: dropdown direct-only, duckduckgo folded into aggregate",
       and "aggregateWebSources(_region)" in read("lib/ui/search_page.dart")
       and "revisit and" in aggregate
       and "搜索来源取舍备注" in read("docs/aggregation-plan.md"))
+check("large screen: leanback launcher + banner + tv/car detect + manual override",
+      "LEANBACK_LAUNCHER" in manifest and "tv_banner" in manifest
+      and "UI_MODE_TYPE_TELEVISION" in activity
+      and "UI_MODE_TYPE_CAR" in activity
+      and "largeScreenMode" in read("lib/core/store.dart")
+      and "NavigationRail" in home
+      and (ROOT / "android/app/src/main/res/drawable-xhdpi/tv_banner.png").exists())
 failed = [r for r in results if not r[1]]
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",
