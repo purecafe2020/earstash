@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'aggregate.dart';
@@ -77,6 +78,34 @@ class Store extends ChangeNotifier {
 
   File? _file;
   bool _loaded = false;
+  bool _notifyQueued = false;
+
+  /// Notify listeners, deferring to after the frame when called
+  /// during build/layout/paint (persistentCallbacks). Several
+  /// startup paths (store load, update check, sub-update check)
+  /// can land a save() while a Builder ancestor is building;
+  /// notifying then throws setState-during-build on the root
+  /// AnimatedBuilder and the frame (e.g. large-screen toggle)
+  /// never paints. Coalesced: one deferred notify per frame.
+  void notifySafely() {
+    SchedulerBinding? binding;
+    try {
+      binding = SchedulerBinding.instance;
+    } on FlutterError {
+      binding = null; // plain unit tests: no frame, notify now
+    }
+    if (binding != null &&
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      if (_notifyQueued) return;
+      _notifyQueued = true;
+      binding.addPostFrameCallback((_) {
+        _notifyQueued = false;
+        notifyListeners();
+      });
+      return;
+    }
+    notifyListeners();
+  }
   Timer? _saveTimer;
   bool _writing = false;
   bool _dirty = false;
@@ -182,7 +211,7 @@ class Store extends ChangeNotifier {
       }
     }
     _loaded = true;
-    notifyListeners();
+    notifySafely();
   }
 
   /// Notify FIRST, persist in the background. The old save() encoded
@@ -194,7 +223,7 @@ class Store extends ChangeNotifier {
   /// and coalesced, JSON encoding runs in an isolate. The returned
   /// future still completes only once the data is on disk.
   Future<void> save() {
-    notifyListeners();
+    notifySafely();
     if (_file == null) return Future.value();
     _dirty = true;
     final waiter = Completer<void>();

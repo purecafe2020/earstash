@@ -210,7 +210,7 @@ layout = read("lib/core/home_layout.dart")
 check("home: compact rows, small avatar, columns by width",
       "homeRowAvatarSize = 52" in layout
       and "homeRowColumns(width)" in home
-      and "mainAxisExtent: homeRowHeight" in home
+      and "textScalerOf(context).scale(homeRowHeight)" in home
       and "homeGrid" not in home)
 check("home: address bar clear button",
       "Icons.clear" in home and "_ctrl.clear()" in home)

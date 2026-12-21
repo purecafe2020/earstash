@@ -62,6 +62,18 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // HomeShell itself must listen: it is const under MaterialApp,
+    // so the root AnimatedBuilder rebuilding does NOT rerun this
+    // build (identical const widget short-circuits) — the
+    // large-screen toggle changed the store but the rail/bottom
+    // bar never swapped until restart.
+    return AnimatedBuilder(
+      animation: Listenable.merge([store, LargeScreen.detected]),
+      builder: (context, _) => _buildShell(context),
+    );
+  }
+
+  Widget _buildShell(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final large = LargeScreen.resolve(
         store.largeScreenMode, LargeScreen.detected.value);
@@ -1020,7 +1032,9 @@ class _HomeTabState extends State<_HomeTab> {
             crossAxisCount: cols,
             crossAxisSpacing: 24,
             mainAxisSpacing: homeRowSpacing,
-            mainAxisExtent: homeRowHeight,
+            // Scale with text (large-screen 1.3x) or rows overflow.
+            mainAxisExtent:
+                MediaQuery.textScalerOf(context).scale(homeRowHeight),
           ),
           itemCount: featured.length,
           itemBuilder: (_, i) => _recommendRow(featured[i], listenedUrls),
