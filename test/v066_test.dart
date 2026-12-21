@@ -109,6 +109,7 @@ void main() {
             [4, 5],
           ]),
           contentType: 'audio/mp4',
+          contentLength: 5,
         );
       },
     );

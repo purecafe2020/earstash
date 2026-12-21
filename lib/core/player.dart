@@ -700,23 +700,47 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Delay before cache-while-play starts pulling: playback
+  /// gets the network to itself for the burst/buffer-fill
+  /// phase (and a quick skip never starts a download at all).
+  static const cacheWhilePlayDelay = Duration(seconds: 15);
+
+  /// Track ids with a cache-while-play download in flight:
+  /// reconnects restart playback and must not stack parallel
+  /// downloads of the same episode onto the same .part file.
+  final _cachingIds = <String>{};
+
   /// Cache-while-play: after a remote track starts, download it
   /// (and only it) into the offline cache in the background, so
-  /// the next interruption / replay is local. Failures are silent
-  /// diagnostics only; playback is never blocked on caching.
+  /// the next interruption / replay is local. The pull is
+  /// delayed, paced at most at playback rate (never full
+  /// speed — that competed with playback and tripped CDN
+  /// throttling), and aborted if the user switches away.
+  /// Failures are silent diagnostics only; playback is never
+  /// blocked on caching.
   void _cacheWhilePlaying(Track t) {
     final uri = Uri.tryParse(t.uri.trim());
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return;
     }
+    if (!_cachingIds.add(t.id)) return;
     unawaited(() async {
       try {
+        await Future<void>.delayed(cacheWhilePlayDelay);
+        if (current?.id != t.id) return;
         final cache = OfflineCache(folderPath: store.cacheDir);
         if (await cache.lookup(t) != null) return;
-        await cache.cacheTrack(t);
+        await cache.cacheTrack(
+          t,
+          background: true,
+          speed: store.speed,
+          shouldContinue: () => current?.id == t.id,
+        );
         diag('cache-while-play done ${t.id}');
       } catch (e) {
         diag('cache-while-play skipped: $e');
+      } finally {
+        _cachingIds.remove(t.id);
       }
     }());
   }
@@ -863,14 +887,16 @@ class PlayerController extends ChangeNotifier {
             HeaderProxy.needsProxy(resolved.uri, resolved.headers);
         if (proxied) {
           candidates.add((
-            uri: await headerProxy.wrap(resolved.uri, resolved.headers),
+            uri: await headerProxy.wrap(resolved.uri, resolved.headers,
+                durationSec: t.durationSec, speed: store.speed),
             headers: const <String, String>{},
           ));
           for (final fb in t.fallbackUris.where((f) => f != resolved.uri.toString()).take(3)) {
             final fbu = Uri.tryParse(fb);
             if (fbu != null) {
               candidates.add((
-                uri: await headerProxy.wrap(fbu, resolved.headers),
+                uri: await headerProxy.wrap(fbu, resolved.headers,
+                    durationSec: t.durationSec, speed: store.speed),
                 headers: const <String, String>{},
               ));
             }

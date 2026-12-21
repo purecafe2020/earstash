@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:earstash/core/header_proxy.dart';
+import 'package:earstash/core/pacer.dart';
 
 void main() {
   test('proxy chunks upstream into bounded ranges', () async {
@@ -22,7 +23,13 @@ void main() {
       req.response.add(data.sublist(a, b + 1));
       await req.response.close();
     });
-    final proxy = HeaderProxy();
+    // Unpaced bucket: this test checks chunking, pacing itself
+    // is covered in paced_pull_test.dart (2.5MB at playback
+    // pace would take ~1min of wall clock).
+    final proxy = HeaderProxy(
+      pacerFactory: ({required bytesPerSecond, required burstBytes}) =>
+          TokenBucketPacer(bytesPerSecond: 1 << 30, burstBytes: 1 << 30),
+    );
     final wrapped = await proxy.wrap(
         Uri.parse('http://127.0.0.1:${upstream.port}/vplayback'),
         {'User-Agent': 'YT-UA'});
@@ -42,7 +49,7 @@ void main() {
     for (final r in ranges) {
       final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(r)!;
       expect(int.parse(m.group(2)!) - int.parse(m.group(1)!),
-          lessThan(HeaderProxy.laterChunkBytes));
+          lessThan(HeaderProxy.chunkBytes));
     }
     // HEAD answers from first chunk without body.
     final hreq = await client.openUrl('HEAD', wrapped);

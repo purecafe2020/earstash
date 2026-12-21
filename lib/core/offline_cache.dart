@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'pacer.dart';
 
 /// Offline cache in a user-chosen folder (default: app documents
 /// /earstash-cache). The index lives inside the folder, so moving
@@ -41,16 +42,28 @@ class CachedTrack {
 }
 
 typedef CacheDownloader =
-    Future<({int statusCode, Stream<List<int>> body, String? contentType})>
+    Future<
+      ({
+        int statusCode,
+        Stream<List<int>> body,
+        String? contentType,
+        int? contentLength,
+      })
+    >
     Function(Uri uri, Map<String, String> headers);
 
 class OfflineCache {
-  OfflineCache({this.folderPath, CacheDownloader? downloader})
-    : _downloader = downloader ?? _httpDownload;
+  OfflineCache({
+    this.folderPath,
+    CacheDownloader? downloader,
+    PacerFactory? pacerFactory,
+  }) : _downloader = downloader ?? _httpDownload,
+       _pacerFactory = pacerFactory ?? defaultPacer;
 
   /// Null/empty = default app-documents cache folder.
   final String? folderPath;
   final CacheDownloader _downloader;
+  final PacerFactory _pacerFactory;
 
   static const indexFileName = 'earstash-cache-index.json';
 
@@ -169,7 +182,21 @@ class OfflineCache {
   /// Download [track] into the cache folder. Only resolved remote
   /// audio can be cached; lazy links must be resolved by the
   /// caller first so signed URLs are fresh.
-  Future<CachedTrack> cacheTrack(Track track) async {
+  ///
+  /// The pull is always paced (see pacer.dart), never full
+  /// speed: [background] cache-while-play runs at most at the
+  /// playback rate so it cannot starve or outrun playback;
+  /// an explicit user download may run faster but is still
+  /// capped, strictly so on throttling-prone CDNs. When
+  /// [shouldContinue] turns false (track switched away) the
+  /// download aborts with [PacingAborted] and the partial file
+  /// is deleted, instead of competing with the new track.
+  Future<CachedTrack> cacheTrack(
+    Track track, {
+    bool background = false,
+    double speed = 1.0,
+    bool Function()? shouldContinue,
+  }) async {
     final uri = Uri.tryParse(track.uri.trim());
     if (track.source == TrackSource.text ||
         uri == null ||
@@ -194,7 +221,25 @@ class OfflineCache {
     final sink = part.openWrite();
     var bytes = 0;
     try {
-      await for (final chunk in res.body) {
+      final pacer = background
+          ? _pacerFactory(
+              bytesPerSecond: cacheWhilePlayPaceBytesPerSecond(
+                totalBytes: res.contentLength,
+                durationSec: track.durationSec,
+                speed: speed,
+              ),
+              burstBytes: cacheWhilePlayBurstBytes,
+            )
+          : _pacerFactory(
+              bytesPerSecond: explicitCachePaceBytesPerSecond(
+                totalBytes: res.contentLength,
+                durationSec: track.durationSec,
+                host: uri.host,
+              ),
+              burstBytes: explicitCacheBurstBytes,
+            );
+      await for (final chunk
+          in paced(res.body, pacer, shouldContinue: shouldContinue)) {
         bytes += chunk.length;
         sink.add(chunk);
       }
@@ -243,7 +288,14 @@ class OfflineCache {
     );
   }
 
-  static Future<({int statusCode, Stream<List<int>> body, String? contentType})>
+  static Future<
+    ({
+      int statusCode,
+      Stream<List<int>> body,
+      String? contentType,
+      int? contentLength,
+    })
+  >
   _httpDownload(Uri uri, Map<String, String> headers) async {
     final request = http.Request('GET', uri)..headers.addAll(headers);
     final response = await http.Client().send(request);
@@ -251,6 +303,7 @@ class OfflineCache {
       statusCode: response.statusCode,
       body: response.stream,
       contentType: response.headers['content-type'],
+      contentLength: response.contentLength,
     );
   }
 }
