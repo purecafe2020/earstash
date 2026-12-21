@@ -44,3 +44,7 @@
 - [ ] 大屏：电视+车机为主攻；平板手机版已适配好（实测）；iOS 放弃。
 - [x] 抖音精选核实：聚合搜索 DuckDuckGo「抖音精选 jingxuan.douyin.com」+ host/path 过滤，收藏只认精选；搜的是抖音精选不是抖音，收藏+官方打开不解析。
 - [ ] RSSHub 仅用户自建可选源；单文件便携版实验性（写明杀软说明）。
+
+## YouTube 自己的账号登录（2026-12-21）
+- 游客 Innertube 解析被机器人检查拦截（LOGIN_REQUIRED）时，若用户已在设置里用**自己的账号**在 YouTube 官方页面（应用内 WebView）登录，解析在 WebView 会话内以其登录态重试（TVHTML5→MWEB→VISIONOS，页内 fetch credentials:'include' + SAPISIDHASH）。
+- 登录态只留在本机 WebView 会话；App 不读取、不导出、不存储、不记录 Cookie，只存本机标记 ytLoginDone，可在设置关闭。无第三方账号；付费/私密/年龄限制不绕过，如实报错。游客解析照常优先，未登录时错误附登录引导。

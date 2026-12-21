@@ -31,6 +31,12 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- YouTube own-account login page (session stays in WebView) -->
+        <activity
+            android:name=".WebLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:windowSoftInputMode="adjustResize" />
         <!-- audio_service: screen-off playback + media notification -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"

@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'aggregate.dart';
 import 'ai.dart';
 import 'hub.dart';
+import 'link_resolver.dart';
 import 'models.dart';
 import 'subtitles.dart';
 
@@ -35,6 +36,17 @@ class Store extends ChangeNotifier {
   List<String> interests = [];
   bool interestsChosen = false;
   bool autoContinueFeatured = true; // queue end -> 精选 continue
+  // User logged in to YouTube with their OWN account in Settings.
+  // Only a local flag: the session stays in the device WebView,
+  // no cookie is read/exported/stored. Gates the resolver's
+  // own-login retry when guest parsing is bot-checked.
+  bool ytLoginDone = false;
+
+  void setYtLoginDone(bool v) {
+    ytLoginDone = v;
+    LinkResolver.ytLoginDone = v;
+    save();
+  }
   // Recent aggregate-search keywords under one key ('all'),
   // newest first. Legacy bili|yt|want lists are merged on load.
   Map<String, List<String>> searchHistory = {};
@@ -160,6 +172,8 @@ class Store extends ChangeNotifier {
         interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
+        ytLoginDone = (j['ytLoginDone'] as bool?) ?? false;
+        LinkResolver.ytLoginDone = ytLoginDone;
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -279,6 +293,7 @@ class Store extends ChangeNotifier {
       'interests': interests,
       'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
+      'ytLoginDone': ytLoginDone,
       'searchHistory': searchHistory,
       'regionMode': regionMode.name,
       'domesticSearchSource': domesticSearchSource.name,

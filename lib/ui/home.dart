@@ -34,6 +34,7 @@ import 'share_actions.dart';
 import 'player_page.dart';
 import 'search_page.dart';
 import 'search_source_dropdown.dart';
+import 'yt_login_page.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -1484,6 +1485,31 @@ class _SettingsTab extends StatelessWidget {
             store.save();
           },
         ),
+        // Own-account YouTube login: guest parsing bot-check
+        // fallback. Session stays in the device WebView; only a
+        // local flag is stored (see yt_login_page.dart).
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.account_circle_outlined),
+          title: Text(L.t('yt_login_title')),
+          subtitle: Text(store.ytLoginDone
+              ? L.t('yt_login_done_sub')
+              : L.t('yt_login_off_sub')),
+          trailing: store.ytLoginDone
+              ? TextButton(
+                  onPressed: () => _turnOffYtLogin(context),
+                  child: Text(L.t('yt_login_turn_off')),
+                )
+              : const Icon(Icons.chevron_right),
+          onTap: () async {
+            final ok = await YtLoginPage.show(context);
+            if (!ok || !context.mounted) return;
+            store.setYtLoginDone(true);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(L.t('yt_login_saved'))),
+            );
+          },
+        ),
         const SizedBox(height: 16),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1530,6 +1556,27 @@ class _SettingsTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _turnOffYtLogin(BuildContext context) async {
+    final off = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(L.t('yt_login_title')),
+        content: Text(L.t('yt_login_off_dialog')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(L.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(L.t('yt_login_turn_off')),
+          ),
+        ],
+      ),
+    );
+    if (off == true) store.setYtLoginDone(false);
   }
 
   Future<void> _importOpml(BuildContext context) async {

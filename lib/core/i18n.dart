@@ -166,6 +166,22 @@ class L {
       'update_open_page': '打开下载页',
       'update_manual_hint': '推送没到也没关系：打开下载页即可手动下载最新版。',
       'free_title': 'Earstash 免费',
+      'yt_login_title': '登录 YouTube（自己的账号）',
+      'yt_login_done_sub': '已登录（本机）· 游客解析被拦截时用自己的登录态重试',
+      'yt_login_off_sub': '未登录 · 游客解析被机器人检查拦截时可用',
+      'yt_login_dialog':
+          '游客解析 YouTube 有时会被机器人检查拦截（LOGIN_REQUIRED）。用你自己的账号在 YouTube 官方页面登录一次后，解析被拦截时会自动借用你自己的登录态重试。登录态只留在这台设备的浏览器（WebView）会话里，App 不读取、不导出、不上传你的 Cookie。付费、私密、年龄限制内容不会被绕过，仍会如实报错。',
+      'yt_login_go': '去登录',
+      'yt_login_done_btn': '登录完成',
+      'yt_login_hint': '在 YouTube 官方页面登录后，点右上角「登录完成」',
+      'yt_login_saved': '已记录：之后游客解析被拦截时会自动用你的登录态重试',
+      'yt_login_turn_off': '关闭',
+      'yt_login_off_dialog':
+          '关闭后不再借用登录态解析 YouTube（游客解析照常）。这只关掉本机标记，WebView 里的登录会话还在；要彻底退出，请重新打开登录页在 YouTube 里退出账号。',
+      'yt_login_unsupported': '当前平台不支持应用内登录（Windows / Android 可用）',
+      'yt_login_webview2_missing':
+          '这台 Windows 电脑没有安装 WebView2 运行时，无法打开登录页。请安装微软 WebView2 Runtime 后重试。',
+      'yt_login_failed': '登录页打开失败：',
       'free_sub': '精选聚合 · 自建播单 · 分享与推流导出，全部免费，无付费墙',
       'catalog_browse': '浏览精选目录',
       'catalog_hint': '按语言 / 分类挑，订阅或把最新单集加入播单',
@@ -453,6 +469,26 @@ class L {
       'update_manual_hint':
           'No push? Open the download page to get the latest build manually.',
       'free_title': 'Earstash is free',
+      'yt_login_title': 'Log in to YouTube (your own account)',
+      'yt_login_done_sub':
+          'Signed in (this device) · retries with your session when guest parsing is bot-checked',
+      'yt_login_off_sub':
+          'Not signed in · helps when guest parsing hits a bot check',
+      'yt_login_dialog':
+          'Guest YouTube parsing is sometimes bot-checked (LOGIN_REQUIRED). Log in once with your own account on the official YouTube page and, when guest parsing is blocked, Earstash retries with your own session. The session stays in this device\'s WebView only — the app never reads, exports or uploads your cookies. Paid, private and age-restricted content is never bypassed.',
+      'yt_login_go': 'Log in',
+      'yt_login_done_btn': 'Done',
+      'yt_login_hint': 'Log in on the official YouTube page, then tap Done',
+      'yt_login_saved':
+          'Saved: blocked guest parsing will now retry with your session',
+      'yt_login_turn_off': 'Turn off',
+      'yt_login_off_dialog':
+          'Earstash will stop using your session for YouTube parsing (guest parsing is unchanged). This only clears the local flag — the WebView session remains; to sign out fully, reopen the login page and sign out on YouTube.',
+      'yt_login_unsupported':
+          'In-app login needs Windows or Android on this build',
+      'yt_login_webview2_missing':
+          'WebView2 Runtime is not installed on this Windows PC, so the login page cannot open. Install Microsoft WebView2 Runtime and retry.',
+      'yt_login_failed': 'Could not open the login page: ',
       'free_sub': 'Curated aggregation, your playlists, share & push export — all free, no paywall',
       'catalog_browse': 'Browse curated catalog',
       'catalog_hint': 'Pick by language / category; subscribe or add latest episodes to a playlist',

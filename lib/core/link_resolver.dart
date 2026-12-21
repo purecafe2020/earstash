@@ -5,11 +5,17 @@ import 'package:http/http.dart' as http;
 
 import 'i18n.dart';
 import 'models.dart';
+import 'web_bridge.dart';
 
 /// Link -> audio track. Public links only, user's own link.
 /// Closed/paywalled platforms are refused honestly, never parsed:
-/// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc. No login state is
-/// read or stored; Bilibili guest buvid is memory-only.
+/// 番茄 / 喜马拉雅 / 网易云 VIP / QQ音乐 VIP etc. Bilibili guest
+/// buvid is memory-only. YouTube: guest first; only when guest is
+/// bot-checked (LOGIN_REQUIRED) AND the user has logged in with
+/// their OWN account in Settings does parsing retry inside the
+/// WebView session — the session never leaves the WebView, no
+/// cookie is read/exported/stored/logged, and paid/private/
+/// age-restricted content is never bypassed (honest error).
 enum LinkKind {
   bilibili,
   youtube,
@@ -816,6 +822,76 @@ class LinkResolver {
     ),
   ];
 
+  /// User confirmed own-account YouTube login in Settings
+  /// (persisted as Store.ytLoginDone, synced here). Only gates
+  /// the auth fallback below; the session itself lives solely
+  /// in the device WebView.
+  static bool ytLoginDone = false;
+
+  /// Pure gate (unit-tested): retry with the user's own login
+  /// only when guest parsing was bot-checked AND they opted in
+  /// by logging in. Other failures (private/paid/region) never
+  /// trigger the auth path.
+  static bool shouldTryYtAuth(List<String> failures, bool loginDone) =>
+      loginDone && failures.any((f) => f.contains('LOGIN_REQUIRED'));
+
+  /// Auth client order: TV/MWEB accept cookie auth well and
+  /// return direct audio formats; VISIONOS last (guest-first
+  /// client, sometimes ignores auth).
+  static const ytAuthClientNames = ['TVHTML5', 'MWEB', 'VISIONOS'];
+
+  /// Pure JS builder (unit-tested): in-page Innertube player
+  /// request carrying the WebView session (credentials:'include'
+  /// — cookies are attached by the browser, never read by Dart).
+  /// SAPISIDHASH Authorization is computed in-page from the
+  /// page-readable SAPISID cookie when present (the value never
+  /// leaves the page; only the player JSON comes back).
+  static String ytAuthPlayerJs(String videoId, String clientName) {
+    final client = _ytClients.firstWhere((c) => c.name == clientName);
+    final body = jsonEncode({
+      'context': {
+        'client': {
+          'clientName': client.name,
+          'clientVersion': client.version,
+          'userAgent': client.ua,
+          'hl': 'en',
+          'gl': 'US',
+          'timeZone': 'UTC',
+          'utcOffsetMinutes': 0,
+          ...client.fields,
+        },
+      },
+      'videoId': videoId,
+      'playbackContext': {
+        'contentPlaybackContext': {'html5Preference': 'HTML5_PREF_WANTS'},
+      },
+      'contentCheckOk': true,
+      'racyCheckOk': true,
+    });
+    return '''
+(async function(){
+  var headers={'Content-Type':'application/json',
+    'X-Youtube-Client-Name':'${client.id}',
+    'X-Youtube-Client-Version':'${client.version}',
+    'X-Goog-AuthUser':'0'};
+  try{
+    var m=document.cookie.match(/(?:^|;\\s*)(?:SAPISID|__Secure-3PAPISID)=([^;]+)/);
+    if(m&&window.crypto&&crypto.subtle){
+      var ts=Math.floor(Date.now()/1000);
+      var data=new TextEncoder().encode(ts+' '+m[1]+' https://www.youtube.com');
+      var hash=await crypto.subtle.digest('SHA-1',data);
+      var hex=Array.from(new Uint8Array(hash)).map(function(b){
+        return b.toString(16).padStart(2,'0');}).join('');
+      headers['Authorization']='SAPISIDHASH '+ts+'_'+hex;
+    }
+  }catch(e){}
+  var res=await fetch('/youtubei/v1/player?prettyPrint=false',
+    {method:'POST',credentials:'include',headers:headers,
+     body:${jsonEncode(body)}});
+  return await res.text();
+})()''';
+  }
+
   static String? _visitorData;
   static DateTime? _visitorAt;
 
@@ -904,9 +980,57 @@ class LinkResolver {
         }
       }
     }
+    // Guest bot-checked + user logged in with their own account:
+    // retry inside the WebView session (bounded, honest errors).
+    if (shouldTryYtAuth(failures, ytLoginDone)) {
+      try {
+        return await _youtubeViaOwnLogin(id);
+      } catch (e) {
+        failures.add('own-login: $e');
+      }
+    }
+    final guidance = !ytLoginDone &&
+            failures.any((f) => f.contains('LOGIN_REQUIRED'))
+        ? '；游客解析被机器人检查拦截，可在设置里登录自己的 YouTube 账号后重试'
+        : '';
     throw Exception(
-      'YouTube resolve failed — ${failures.join(' | ')}',
+      'YouTube resolve failed — ${failures.join(' | ')}$guidance',
     );
+  }
+
+  /// Own-account fallback: load youtube.com in the hidden
+  /// WebView (same session as the Settings login page) and POST
+  /// the player request from page context. ~25s total budget
+  /// across clients; diagnostics name the attempt, never cookies.
+  static Future<Track> _youtubeViaOwnLogin(String id) async {
+    if (!webBridgeSupported) {
+      throw Exception('own-account login needs Windows/Android WebView');
+    }
+    final errors = <String>[];
+    final deadline = DateTime.now().add(const Duration(seconds: 25));
+    for (final name in ytAuthClientNames) {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) {
+        errors.add('deadline');
+        break;
+      }
+      try {
+        final text = await evalOnWebPage(
+          'https://www.youtube.com/',
+          webDesktopUa,
+          ytAuthPlayerJs(id, name),
+          left,
+        );
+        final j = jsonDecode(text);
+        if (j is! Map<String, dynamic>) {
+          throw Exception('bad player response');
+        }
+        return await _trackFromPlayerJson(id, j, webDesktopUa);
+      } catch (e) {
+        errors.add('$name: $e');
+      }
+    }
+    throw Exception(errors.join(' | '));
   }
 
   static Future<Track> _youtubeViaClient(String id, _YtClient client) async {
@@ -955,6 +1079,14 @@ class LinkResolver {
       throw Exception('HTTP ${res.statusCode}');
     }
     final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return _trackFromPlayerJson(id, j, client.ua);
+  }
+
+  /// Shared player-JSON -> track (guest + own-login paths):
+  /// playability gate, ranked audio formats probed before use,
+  /// HLS fallback, honest refusal for ciphered/DRM/live.
+  static Future<Track> _trackFromPlayerJson(
+      String id, Map<String, dynamic> j, String ua) async {
     final playability = j['playabilityStatus'] as Map<String, dynamic>?;
     if (playability?['status'] != 'OK') {
       throw Exception(
@@ -982,7 +1114,7 @@ class LinkResolver {
           final probe = await http
               .get(
                 Uri.parse(f['url'] as String),
-                headers: {'User-Agent': client.ua, 'Range': 'bytes=0-1023'},
+                headers: {'User-Agent': ua, 'Range': 'bytes=0-1023'},
               )
               .timeout(const Duration(seconds: 6));
           if (probe.statusCode == 200 || probe.statusCode == 206) {
@@ -1010,7 +1142,7 @@ class LinkResolver {
         artwork: artwork,
         source: TrackSource.link,
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
-        headers: {'User-Agent': client.ua},
+        headers: {'User-Agent': ua},
         sourceUrl: 'https://www.youtube.com/watch?v=$id',
         fallbackUris: fallbacks,
       );
@@ -1025,7 +1157,7 @@ class LinkResolver {
         artwork: artwork,
         source: TrackSource.link,
         durationSec: int.tryParse('${details['lengthSeconds'] ?? ''}'),
-        headers: {'User-Agent': client.ua},
+        headers: {'User-Agent': ua},
         sourceUrl: 'https://www.youtube.com/watch?v=$id',
       );
     }

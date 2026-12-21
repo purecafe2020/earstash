@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- YouTube own-account login (Settings): when guest parsing is
+  bot-checked (LOGIN_REQUIRED), retry inside the device WebView
+  with the user's own session (Windows WebView2 / Android
+  WebView). Session never leaves the WebView — no cookie read,
+  export or storage; paid/private/age-restricted not bypassed.
+  Guest parsing unchanged and still first.
+
 - Queue end under a minute sleep timer now auto-continues with
   featured picks until the timer expires (was: sat silent with the
   countdown still running); if nothing can continue, the timer is
