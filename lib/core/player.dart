@@ -1188,6 +1188,10 @@ class PlayerController extends ChangeNotifier {
     } else if (await _continueWithFeatured()) {
       return;
     } else {
+      // Queue truly ended with nothing to continue: a minute sleep
+      // timer must not keep counting down in silence (queue=1
+      // finished, 13:02 left, screenshot 2026-12-21).
+      _clearSleepTimer();
       ttsPlaying = false;
       try {
         await _tts.stop();
@@ -1198,15 +1202,20 @@ class PlayerController extends ChangeNotifier {
 
   /// 全部列表播完 -> 自动转精选: build a continuation queue from
   /// the personalized featured picks (latest episode each) and play
-  /// it; its end continues again with the next rotation. Never
-  /// fires under a sleep timer （播完本集 handled before next(), a
-  /// minute timer means the user wants silence soon), and can be
-  /// turned off in Settings. Returns false = nothing to continue
-  /// with (offline / all feeds failed): stop honestly.
+  /// it; its end continues again with the next rotation. A minute
+  /// sleep timer does NOT block this: the timer is how long the
+  /// user wants to keep listening, so continuation fills it and
+  /// the timer still pauses playback when it expires (queue=1
+  /// ended 13min early and sat silent, screenshot 2026-12-21).
+  /// 播完本集 still stops (handled before next()). Can be turned
+  /// off in Settings. Returns false = nothing to continue with
+  /// (offline / all feeds failed): stop honestly, timer cleared
+  /// by the caller.
   Future<bool> _continueWithFeatured() async {
     if (_continuing || !store.autoContinueFeatured) return false;
-    if (sleepMinutes != null || sleepAfterEpisode) return false;
+    if (sleepAfterEpisode) return false;
     if (queueTracks.isEmpty) return false;
+    final deadline = _sleepDeadline;
     _continuing = true;
     loading = true;
     notifyListeners();
@@ -1214,8 +1223,22 @@ class PlayerController extends ChangeNotifier {
       final tracks = await (_continuation?.call() ??
           featuredContinuation(store, round: _continueRound));
       if (tracks.isEmpty) return false;
+      // Timer expired while fetching: don't start playing past it.
+      if (deadline != null && !DateTime.now().isBefore(deadline)) {
+        return false;
+      }
       _continueRound++;
-      return await playTracks(tracks, 0, resume: false);
+      final ok = await playTracks(tracks, 0, resume: false);
+      if (ok && deadline != null && !DateTime.now().isBefore(deadline)) {
+        // Crossed the deadline while loading: honour it now.
+        ttsPlaying = false;
+        try {
+          await _tts.stop();
+        } catch (_) {}
+        await handler?.pause();
+        _clearSleepTimer();
+      }
+      return ok;
     } catch (_) {
       return false;
     } finally {
@@ -1302,6 +1325,15 @@ class PlayerController extends ChangeNotifier {
     await _tts.setSpeechRate(0.5 * s);
     await store.save();
     notifyListeners();
+  }
+
+  /// Cancel the minute sleep timer + countdown ticker state.
+  void _clearSleepTimer() {
+    sleepMinutes = null;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepDeadline = null;
+    _syncSleepTick();
   }
 
   /// 播完本集: mutually exclusive with the minute timer.

@@ -43,25 +43,49 @@ void main() {
     p.dispose();
   });
 
-  test('auto-continue off / sleep timer: stops at end', () async {
+  test('auto-continue off: stops at end, sleep timer cleared', () async {
     final store = Store()..autoContinueFeatured = false;
     final p = PlayerController(store,
         trackStarter: (t) async {},
         continuation: () async => [tr('feat')]);
     await p.playTracks([tr('a')], 0);
+    p.setSleep(15);
     await p.next();
     expect(p.current!.id, 'a');
+    // Nothing to continue: countdown must not run in silence.
+    expect(p.sleepMinutes, isNull);
+    expect(p.sleepRemaining, isNull);
     p.dispose();
+  });
 
-    final p2 = PlayerController(Store(),
+  test('minute sleep timer: queue end continues featured, timer kept',
+      () async {
+    // Screenshot 2026-12-21: queue=1 finished with 13:02 of sleep
+    // timer left and sat silent. Timer = listening duration, so
+    // continuation fills it; expiry still pauses (setSleep timer).
+    final p = PlayerController(Store(),
         trackStarter: (t) async {},
         continuation: () async => [tr('feat')]);
-    await p2.playTracks([tr('a')], 0);
-    p2.setSleep(15);
-    await p2.next();
-    expect(p2.current!.id, 'a');
-    p2.setSleep(null);
-    p2.dispose();
+    await p.playTracks([tr('a')], 0);
+    p.setSleep(15);
+    await p.next(auto: true);
+    expect(p.current!.id, 'feat');
+    expect(p.sleepMinutes, 15);
+    expect(p.sleepRemaining, isNotNull);
+    p.setSleep(null);
+    p.dispose();
+  });
+
+  test('continuation empty under sleep timer: timer cleared', () async {
+    final p = PlayerController(Store(),
+        trackStarter: (t) async {}, continuation: () async => []);
+    await p.playTracks([tr('a')], 0);
+    p.setSleep(15);
+    await p.next(auto: true);
+    expect(p.current!.id, 'a');
+    expect(p.sleepMinutes, isNull);
+    expect(p.sleepRemaining, isNull);
+    p.dispose();
   });
 
   test('continuationPicks rotates without repeats', () {

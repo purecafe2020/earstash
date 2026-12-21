@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Queue end under a minute sleep timer now auto-continues with
+  featured picks until the timer expires (was: sat silent with the
+  countdown still running); if nothing can continue, the timer is
+  cleared instead of counting down in silence. 播完本集 unchanged.
 - Large-screen TV/car mode: Android TV (Leanback launcher + banner,
   UiMode detect) and car head units get side navigation rail,
   1.3x text, obvious D-pad focus; Settings auto/on/off override for
