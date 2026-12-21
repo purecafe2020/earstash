@@ -174,6 +174,17 @@ class Subscription {
   String? language;
   String? category;
   DateTime? fetchedAt; // last feed fetch; signed enclosures expire
+  // New-episode detection （更新提醒）: guids seen at last check,
+  // guids flagged new (unplayed), when last checked. Empty/null on
+  // subscriptions saved before this existed = baseline not yet set.
+  Set<String> seenGuids;
+  Set<String> newGuids;
+  int newCount;
+  DateTime? lastCheckedAt;
+  // Episode list order remembered per subscription:
+  // true=正序 oldest first, false=倒序 newest first,
+  // null=never toggled, keep the feed's own order.
+  bool? sortAscending;
   Subscription({
     required this.feedUrl,
     required this.title,
@@ -184,7 +195,13 @@ class Subscription {
     this.language,
     this.category,
     this.fetchedAt,
-  });
+    Set<String>? seenGuids,
+    Set<String>? newGuids,
+    this.newCount = 0,
+    this.lastCheckedAt,
+    this.sortAscending,
+  })  : seenGuids = seenGuids ?? {},
+        newGuids = newGuids ?? {};
 
   /// Latest episode date = "updated" freshness for labels.
   DateTime? get updated {
@@ -208,6 +225,11 @@ class Subscription {
         'language': language,
         'category': category,
         'fetchedAt': fetchedAt?.toIso8601String(),
+        'seenGuids': seenGuids.toList(),
+        'newGuids': newGuids.toList(),
+        'newCount': newCount,
+        'lastCheckedAt': lastCheckedAt?.toIso8601String(),
+        'sortAscending': sortAscending,
       };
   factory Subscription.fromJson(Map<String, dynamic> j) => Subscription(
         feedUrl: j['feedUrl'] as String,
@@ -223,6 +245,15 @@ class Subscription {
         fetchedAt: j['fetchedAt'] == null
             ? null
             : DateTime.tryParse(j['fetchedAt'] as String),
+        seenGuids:
+            ((j['seenGuids'] as List?) ?? []).map((e) => '$e').toSet(),
+        newGuids: ((j['newGuids'] as List?) ?? []).map((e) => '$e').toSet(),
+        newCount: (j['newCount'] as int?) ??
+            ((j['newGuids'] as List?) ?? []).length,
+        lastCheckedAt: j['lastCheckedAt'] == null
+            ? null
+            : DateTime.tryParse(j['lastCheckedAt'] as String),
+        sortAscending: j['sortAscending'] as bool?,
       );
 }
 

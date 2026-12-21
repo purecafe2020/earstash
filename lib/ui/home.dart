@@ -21,6 +21,7 @@ import '../core/home_layout.dart';
 import '../core/presets.dart';
 import '../core/updater.dart';
 import '../core/rss.dart';
+import '../core/sub_updates.dart';
 import '../core/sync.dart';
 import '../main.dart';
 import 'cache_actions.dart';
@@ -228,6 +229,32 @@ class _HomeTab extends StatefulWidget {
 class _HomeTabState extends State<_HomeTab> {
   final _ctrl = TextEditingController();
   bool _busy = false;
+  bool _checkingUpdates = false;
+
+  /// Subscription new-episode check: sequential, throttled to once
+  /// per 6h per subscription on app start; manual button forces.
+  /// In-app badge only (no OS notification plugin bundled).
+  Future<void> _checkSubUpdates({bool force = false}) async {
+    if (_checkingUpdates || store.subscriptions.isEmpty) return;
+    _checkingUpdates = true;
+    if (mounted) setState(() {});
+    try {
+      final r =
+          await SubUpdates.checkAll(store.subscriptions, force: force);
+      if (r.checked > 0) await store.save();
+      if (force && mounted) {
+        snack(
+            context,
+            r.newEpisodes > 0
+                ? L.t('updates_found')
+                    .replaceAll('{n}', '${r.newEpisodes}')
+                : L.t('updates_none'));
+      }
+    } finally {
+      _checkingUpdates = false;
+      if (mounted) setState(() {});
+    }
+  }
   // One aggregate box (keyword/link/RSS auto-detected) + manual
   // domestic/overseas logic switch. No per-platform search tabs:
   // the user should not have to choose a source before searching.
@@ -242,6 +269,9 @@ class _HomeTabState extends State<_HomeTab> {
   void initState() {
     super.initState();
     _ctrl.addListener(() => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkSubUpdates();
+    });
   }
 
   @override
@@ -985,6 +1015,18 @@ class _HomeTabState extends State<_HomeTab> {
           children: [
             Expanded(child: _section(context, L.t('subs_updates'))),
             IconButton(
+              icon: _checkingUpdates
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh),
+              tooltip: L.t('check_updates'),
+              onPressed: _checkingUpdates
+                  ? null
+                  : () => _checkSubUpdates(force: true),
+            ),
+            IconButton(
               icon: const Icon(Icons.add),
               tooltip: L.t('add_feed'),
               onPressed: () => _addFeed(context),
@@ -1020,19 +1062,34 @@ class _HomeTabState extends State<_HomeTab> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: s.episodes.isEmpty
-                ? null
-                : IconButton(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (s.newCount > 0)
+                  Badge(
+                    label: Text('${s.newCount}'),
+                    child: const Icon(Icons.fiber_new_outlined),
+                  ),
+                if (s.episodes.isNotEmpty)
+                  IconButton(
                     icon: const Icon(Icons.play_circle_outline),
                     tooltip: L.t('play_latest'),
-                    onPressed: () => player.playTracks(
-                      s.episodes
-                          .take(20)
-                          .map((e) => episodeTrack(s, e))
-                          .toList(),
-                      0,
-                    ),
+                    onPressed: () async {
+                      final ok = await player.playTracks(
+                        s.episodes
+                            .take(20)
+                            .map((e) => episodeTrack(s, e))
+                            .toList(),
+                        0,
+                      );
+                      if (ok &&
+                          SubUpdates.markSeen(s, s.episodes.first.guid)) {
+                        store.save();
+                      }
+                    },
                   ),
+              ],
+            ),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => PodcastPage(sub: s)),

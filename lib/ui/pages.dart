@@ -11,6 +11,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/export.dart';
 import '../core/rss.dart';
+import '../core/sub_updates.dart';
 import '../main.dart';
 import 'cache_actions.dart';
 import 'player_page.dart';
@@ -74,14 +75,7 @@ class _PodcastPageState extends State<PodcastPage> {
     setState(() => _busy = true);
     try {
       final fresh = await Rss.fetch(widget.sub.feedUrl);
-      widget.sub.title = fresh.title;
-      widget.sub.artwork = fresh.artwork;
-      widget.sub.episodes = fresh.episodes;
-      widget.sub.description = fresh.description;
-      widget.sub.author = fresh.author;
-      widget.sub.language = fresh.language;
-      widget.sub.category = fresh.category;
-      widget.sub.fetchedAt = fresh.fetchedAt;
+      SubUpdates.applyFresh(widget.sub, fresh, DateTime.now());
       await store.save();
       return true;
     } catch (e) {
@@ -98,25 +92,22 @@ class _PodcastPageState extends State<PodcastPage> {
   /// Play episode [i]. Signed enclosure URLs expire, so on failure
   /// refresh the feed ONCE and retry the same episode (matched by
   /// guid, else title) with its fresh enclosure before giving up.
-  Future<void> _play(int i) async {
-    if (_playBusy || i < 0 || i >= widget.sub.episodes.length) return;
+  Future<void> _play(Episode ep) async {
+    if (_playBusy) return;
     _playBusy = true;
     try {
-      final ep = widget.sub.episodes[i];
       // Queue oldest-first so 下一集 is chronologically next for
-      // both newest-first podcasts and chapter-first audiobooks.
-      final q = Rss.chronologicalQueue(widget.sub.episodes, i);
+      // both newest-first podcasts and chapter-first audiobooks,
+      // whatever order the list is displayed in （正序/倒序）.
+      final q = EpisodeSort.queueFor(widget.sub.episodes, ep);
       var ok = await player.playTracks(_tracksFor(q.episodes), q.index);
       if (!ok && mounted) {
         final firstError = player.lastError;
         if (await _refresh(silent: true) && mounted) {
           final fresh = Rss.matchEpisode(widget.sub.episodes,
               guid: ep.guid, title: ep.title);
-          final freshIndex =
-              fresh == null ? -1 : widget.sub.episodes.indexOf(fresh);
-          if (freshIndex >= 0) {
-            final fq =
-                Rss.chronologicalQueue(widget.sub.episodes, freshIndex);
+          if (fresh != null) {
+            final fq = EpisodeSort.queueFor(widget.sub.episodes, fresh);
             ok = await player.playTracks(_tracksFor(fq.episodes), fq.index);
           } else {
             player.lastError = firstError;
@@ -127,6 +118,10 @@ class _PodcastPageState extends State<PodcastPage> {
       }
       if (!mounted) return;
       if (ok) {
+        if (SubUpdates.markSeen(widget.sub, ep.guid)) {
+          store.save();
+          setState(() {});
+        }
         Navigator.push(context,
             MaterialPageRoute(builder: (_) => const PlayerPage()));
       } else {
@@ -140,10 +135,24 @@ class _PodcastPageState extends State<PodcastPage> {
   @override
   Widget build(BuildContext context) {
     final sub = widget.sub;
+    final displayed = EpisodeSort.displayed(sub);
+    final ascending = EpisodeSort.effectiveAscending(sub);
     return Scaffold(
       appBar: AppBar(
         title: Text(sub.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          TextButton.icon(
+            icon: Icon(ascending
+                ? Icons.arrow_upward
+                : Icons.arrow_downward),
+            label: Text(L.t(ascending ? 'sort_asc' : 'sort_desc')),
+            onPressed: () {
+              sub.sortAscending = !ascending;
+              _shown = _pageSize;
+              store.save();
+              setState(() {});
+            },
+          ),
           IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: L.t('refresh'),
@@ -255,10 +264,26 @@ class _PodcastPageState extends State<PodcastPage> {
             );
           }
           final i = idx - 1;
-          final e = sub.episodes[i];
+          final e = displayed[i];
           final p = store.progress['pod:${e.guid}'];
+          final isNew = sub.newGuids.contains(e.guid);
           return ListTile(
-            title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            title: Row(
+              children: [
+                if (isNew) ...[
+                  Chip(
+                    label: Text(L.t('new_episode')),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(e.title,
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
             subtitle: Text([
               if (e.published != null)
                 e.published!.toIso8601String().substring(0, 10),
@@ -287,7 +312,7 @@ class _PodcastPageState extends State<PodcastPage> {
                 const Icon(Icons.play_arrow),
               ],
             ),
-            onTap: () => _play(i),
+            onTap: () => _play(e),
           );
         },
       ),
