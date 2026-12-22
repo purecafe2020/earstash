@@ -6,13 +6,11 @@ Earstash is a **free, open-source (MIT)** aggregation platform for
 listening: curated domestic + overseas podcast RSS, your own account
 sync (YouTube / Bilibili / Xiaoyuzhou), link parsing, playlists you
 build and share — screen-off, one queue, one progress.
-Sister product to ScreenBridge (lnjianlong.com).
 
 ## Download (v0.7.1)
 
 - Android APK / Windows zip:
   https://github.com/purecafe2020/earstash/releases/tag/v0.7.1
-- Website: https://lnjianlong.com
 
 ## What it does (0.7.1)
 
