@@ -32,6 +32,14 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# VS18 / MSVC 14.52 turns <experimental/coroutine> into a hard
+# error (STL1011) unless this is defined; webview_windows (and
+# other plugins using wil/cppwinrt coroutines) still include it.
+# Directory scope here covers runner + every plugin subdirectory
+# added below; the macro is unknown-but-harmless on older MSVC
+# and on CI's toolchain. Same fix as ScreenBridge.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Treat sources as UTF-8 regardless of the system codepage. On a
 # Chinese Windows (codepage 936) plugin sources containing UTF-8
 # characters otherwise trigger C4819, which /WX promotes to a hard
