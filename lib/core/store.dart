@@ -47,6 +47,22 @@ class Store extends ChangeNotifier {
     LinkResolver.ytLoginDone = v;
     save();
   }
+
+  // Own-account Bilibili / Xiaoyuzhou login flags, same contract
+  // as ytLoginDone: session stays in the device WebView, only a
+  // local flag is stored. Gates account sync in Settings.
+  bool biliLoginDone = false;
+  bool xyzLoginDone = false;
+
+  void setBiliLoginDone(bool v) {
+    biliLoginDone = v;
+    save();
+  }
+
+  void setXyzLoginDone(bool v) {
+    xyzLoginDone = v;
+    save();
+  }
   // Recent aggregate-search keywords under one key ('all'),
   // newest first. Legacy bili|yt|want lists are merged on load.
   Map<String, List<String>> searchHistory = {};
@@ -173,6 +189,8 @@ class Store extends ChangeNotifier {
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
         ytLoginDone = (j['ytLoginDone'] as bool?) ?? false;
+        biliLoginDone = (j['biliLoginDone'] as bool?) ?? false;
+        xyzLoginDone = (j['xyzLoginDone'] as bool?) ?? false;
         LinkResolver.ytLoginDone = ytLoginDone;
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
           (k, v) => MapEntry(

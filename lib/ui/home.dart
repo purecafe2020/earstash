@@ -24,17 +24,18 @@ import '../core/updater.dart';
 import '../core/rss.dart';
 import '../core/sub_updates.dart';
 import '../core/sync.dart';
+import '../core/account_sync.dart';
 import '../core/yt_sync.dart';
 import '../main.dart';
 import 'cache_actions.dart';
 import 'catalog_page.dart';
-import 'hub_page.dart';
 import 'pages.dart';
 import 'playlist_page.dart';
 import 'share_actions.dart';
 import 'player_page.dart';
 import 'search_page.dart';
 import 'search_source_dropdown.dart';
+import 'web_login_page.dart';
 import 'yt_login_page.dart';
 
 class HomeShell extends StatefulWidget {
@@ -79,9 +80,11 @@ class _HomeShellState extends State<HomeShell> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final large = LargeScreen.resolve(
         store.largeScreenMode, LargeScreen.detected.value);
+    // No aggregate/hub tab: account sync lives in Settings and
+    // the collection queue in My library. Only useful entries
+    // stay visible.
     final destinations = <(IconData, String)>[
       (Icons.home_outlined, L.t('home')),
-      (Icons.hub_outlined, L.t('hub')),
       (Icons.library_music_outlined, L.t('library')),
       (Icons.settings_outlined, L.t('settings')),
     ];
@@ -161,8 +164,7 @@ class _HomeShellState extends State<HomeShell> {
             Expanded(
               child: switch (_tab) {
                 0 => const _HomeTab(),
-                1 => const HubTab(),
-                2 => const _LibraryTab(),
+                1 => const _LibraryTab(),
                 _ => const _SettingsTab(),
               },
             ),
@@ -1312,6 +1314,36 @@ class _LibraryTab extends StatelessWidget {
     await store.save();
   }
 
+  Future<void> _playCollection(
+      BuildContext context, CollectionItem item) async {
+    if (!hubInAppPlayable(item.url)) {
+      final ok = await launchUrl(Uri.parse(item.url),
+          mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) snack(context, item.url);
+      return;
+    }
+    try {
+      if (LinkResolver.classify(item.url) == LinkKind.feed) {
+        final sub = await subscribeFeed(item.url);
+        if (context.mounted) {
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => PodcastPage(sub: sub)));
+        }
+        return;
+      }
+      final all = await LinkResolver.resolveAll(item.url);
+      final ok = await player.playTracks(all.tracks, all.start);
+      if (ok && context.mounted) {
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const PlayerPage()));
+      } else if (context.mounted) {
+        snack(context, '${L.t('play_failed')}: ${player.lastError ?? ''}');
+      }
+    } catch (e) {
+      if (context.mounted) snack(context, '$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListView(
@@ -1338,6 +1370,36 @@ class _LibraryTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         const _OfflineCacheSection(),
+        if (store.collections.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _section(
+              context, '${L.t('collection_queue')} (${store.collections.length})'),
+          for (final item in store.collections)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                hubInAppPlayable(item.url)
+                    ? Icons.play_circle_outline
+                    : Icons.open_in_new,
+              ),
+              title: Text(item.title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                '${hubPlatformDisplayName(item.platform)} · ${item.url}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: L.t('remove'),
+                onPressed: () async {
+                  store.collections.removeWhere((e) => e.id == item.id);
+                  await store.save();
+                },
+              ),
+              onTap: () => _playCollection(context, item),
+            ),
+        ],
         const SizedBox(height: 16),
         _section(context, L.t('local_files')),
         if (store.localTracks.isEmpty && store.books.isEmpty)
@@ -1486,6 +1548,8 @@ class _SettingsTab extends StatelessWidget {
             store.save();
           },
         ),
+        const SizedBox(height: 16),
+        _section(context, L.t('account_sync')),
         // Own-account YouTube login: guest parsing bot-check
         // fallback. Session stays in the device WebView; only a
         // local flag is stored (see yt_login_page.dart).
@@ -1520,6 +1584,42 @@ class _SettingsTab extends StatelessWidget {
           subtitle: Text(L.t('yt_sync_sub')),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _syncYouTube(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.account_circle_outlined),
+          title: Text(L.t('bili_login_title')),
+          subtitle: Text(store.biliLoginDone
+              ? L.t('bili_login_done_sub')
+              : L.t('bili_login_off_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _loginBilibili(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sync_outlined),
+          title: Text(L.t('bili_sync_title')),
+          subtitle: Text(L.t('bili_sync_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _syncBilibili(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.account_circle_outlined),
+          title: Text(L.t('xyz_login_title')),
+          subtitle: Text(store.xyzLoginDone
+              ? L.t('xyz_login_done_sub')
+              : L.t('xyz_login_off_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _loginXiaoyuzhou(context),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sync_outlined),
+          title: Text(L.t('xyz_sync_title')),
+          subtitle: Text(L.t('xyz_sync_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _syncXiaoyuzhou(context),
         ),
         const SizedBox(height: 16),
         ListTile(
@@ -1581,6 +1681,91 @@ class _SettingsTab extends StatelessWidget {
     );
     try {
       final r = await syncYouTube(store);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_failed')}$e'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    }
+  }
+
+
+  Future<bool> _loginBilibili(BuildContext context) async {
+    final ok = await WebLoginPage.show(
+      context,
+      title: L.t('bili_login_title'),
+      url: 'https://passport.bilibili.com/login',
+      dialog: L.t('bili_login_dialog'),
+      hint: L.t('bili_login_hint'),
+    );
+    if (!ok || !context.mounted) return false;
+    store.setBiliLoginDone(true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(L.t('login_saved'))),
+    );
+    return true;
+  }
+
+  Future<void> _syncBilibili(BuildContext context) async {
+    if (!store.biliLoginDone && !await _loginBilibili(context)) return;
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(L.t('bili_sync_running'))),
+    );
+    try {
+      final r = await syncBilibili(store);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_failed')}$e'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    }
+  }
+
+  Future<bool> _loginXiaoyuzhou(BuildContext context) async {
+    final ok = await WebLoginPage.show(
+      context,
+      title: L.t('xyz_login_title'),
+      url: 'https://www.xiaoyuzhoufm.com/',
+      dialog: L.t('xyz_login_dialog'),
+      hint: L.t('xyz_login_hint'),
+    );
+    if (!ok || !context.mounted) return false;
+    store.setXyzLoginDone(true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(L.t('login_saved'))),
+    );
+    return true;
+  }
+
+  Future<void> _syncXiaoyuzhou(BuildContext context) async {
+    if (!store.xyzLoginDone && !await _loginXiaoyuzhou(context)) return;
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(L.t('xyz_sync_running'))),
+    );
+    try {
+      final r = await syncXiaoyuzhou(store);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

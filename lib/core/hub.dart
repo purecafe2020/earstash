@@ -38,86 +38,38 @@ class HubPlatformInfo {
   final bool inAppPlay;
 }
 
+/// Only platforms that can really sync an account or play
+/// in-app keep a card/entry (2026-12-22 定调：能做的全做，
+/// 不能做的先不出现，留着的都必须有用). Spotify needs a
+/// registered OAuth client id that cannot be bundled, and
+/// Apple/喜马拉雅/云听/央视频/抖音精选/番茄畅听 have no
+/// account-sync route — their cards are gone; public search
+/// and link collect/jump for them still work via the search
+/// box and aggregate sources, which are directly usable.
 const hubPlatforms = <HubPlatformInfo>[
   HubPlatformInfo(
     HubPlatform.bilibili,
     '哔哩哔哩 B站',
-    '中文内容最全：发现页分类搜有声小说，复制公开视频链接回来熄屏听',
-    'Fullest Chinese audio: search categories, paste public links to listen',
-    'https://search.bilibili.com/all?keyword=%E6%9C%89%E5%A3%B0%E5%B0%8F%E8%AF%B4',
+    '扫码登录同步收藏夹与关注UP，公开视频熄屏听',
+    'QR login syncs favorites & followings; public videos listen screen-off',
+    'https://www.bilibili.com/',
     true,
   ),
   HubPlatformInfo(
     HubPlatform.xiaoyuzhou,
     '小宇宙',
-    '公开单集/RSS 原生播放，OPML 导入订阅',
-    'Public episodes/RSS play in-app; OPML import',
+    '扫码登录同步订阅播客，公开单集原生播放',
+    'QR login syncs subscribed podcasts; public episodes play in-app',
     'https://www.xiaoyuzhoufm.com/',
     true,
   ),
   HubPlatformInfo(
     HubPlatform.youtube,
     'YouTube',
-    '英文内容最全：发现页分类搜 audiobook，复制公开链接回来熄屏听',
-    'Public video links, screen-off listening',
+    '登录同步订阅/播放列表/喜欢，公开链接熄屏听',
+    'Login syncs subscriptions/playlists/liked; public links listen screen-off',
     'https://www.youtube.com/',
     true,
-  ),
-  HubPlatformInfo(
-    HubPlatform.spotify,
-    'Spotify',
-    '收藏链接，官方 App 打开（不解析）',
-    'Collect links, open in official app',
-    'https://open.spotify.com/',
-    false,
-  ),
-  HubPlatformInfo(
-    HubPlatform.apple,
-    'Apple Podcast',
-    '公开目录搜索 + RSS 订阅播放',
-    'Public catalog search + RSS playback',
-    'https://podcasts.apple.com/',
-    true,
-  ),
-  HubPlatformInfo(
-    HubPlatform.ximalaya,
-    '喜马拉雅',
-    '公开 RSS/免费单集播放；专辑付费走官方',
-    'Public RSS/free episodes; paid via official',
-    'https://www.ximalaya.com/',
-    true,
-  ),
-  HubPlatformInfo(
-    HubPlatform.yunting,
-    '云听',
-    '收藏链接，官方打开（无公开 RSS/API，不解析直播流）',
-    'Collect links, open officially (no public RSS/API)',
-    'https://www.radio.cn/',
-    false,
-  ),
-  HubPlatformInfo(
-    HubPlatform.yangshipin,
-    '央视频',
-    '收藏链接，官方打开（无公开 RSS/API，不解析视频）',
-    'Collect links, open officially (no public RSS/API)',
-    'https://www.yangshipin.cn/',
-    false,
-  ),
-  HubPlatformInfo(
-    HubPlatform.douyinJingxuan,
-    '抖音精选',
-    '只导入抖音精选收藏（长内容熄屏听）；普通抖音收藏不导入，官方打开',
-    'Douyin Jingxuan favorites only; open officially',
-    'https://www.douyin.com/',
-    false,
-  ),
-  HubPlatformInfo(
-    HubPlatform.fanqie,
-    '番茄畅听',
-    '番茄畅听收藏，官方 App 打开（不解析、不绕广告）',
-    'Fanqie audiobooks, open in official app',
-    'https://fanqienovel.com/',
-    false,
   ),
 ];
 
@@ -248,6 +200,10 @@ bool hubInAppPlayable(
       p == HubPlatform.yangshipin) {
     return false;
   }
+  // UP space / favlist pages are not playable links themselves;
+  // synced videos live in playlists as lazy tracks.
+  final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  if (host == 'space.bilibili.com') return false;
   final k = LinkResolver.classify(url);
   return k != LinkKind.closed && k != LinkKind.unsupported;
 }
@@ -257,6 +213,13 @@ String hubPlatformDisplayName(HubPlatform platform) {
     if (info.platform == platform) return info.name;
   }
   return switch (platform) {
+    HubPlatform.spotify => 'Spotify',
+    HubPlatform.apple => 'Apple Podcast',
+    HubPlatform.ximalaya => '喜马拉雅',
+    HubPlatform.fanqie => '番茄畅听',
+    HubPlatform.douyinJingxuan => '抖音精选',
+    HubPlatform.yunting => '云听',
+    HubPlatform.yangshipin => '央视频',
     HubPlatform.rss => 'RSS',
     _ => '其他',
   };

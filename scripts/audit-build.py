@@ -267,7 +267,10 @@ check("cache: user folder + index inside + player prefers local",
 check("audio-only: fanqie changting + douyin jingxuan only",
       "'番茄畅听'" in hub and "番茄听书" not in lib_src
       and "douyinJingxuan" in hub and "general_douyin" in hub
-      and "hubImportDecision" in read("lib/ui/hub_page.dart"))
+      and "hubImportDecision" in aggregate
+      and "HubTab" not in home
+      and "syncBilibili" in read("lib/core/account_sync.dart")
+      and "syncXiaoyuzhou" in read("lib/core/account_sync.dart"))
 check("search source: dropdown in box, button is 搜索/Search",
       "SearchSourceDropdown" in home
       and "SearchSourceDropdown" in read("lib/ui/search_page.dart")

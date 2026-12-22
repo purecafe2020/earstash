@@ -41,17 +41,12 @@ void main() {
   });
 
   test('hub platforms and compliant routes', () {
+    // Only syncable/playable platforms keep an entry; the rest
+    // are hidden (search/collect-jump still works via the box).
     expect(hubPlatforms.map((e) => e.name), [
       '哔哩哔哩 B站',
       '小宇宙',
       'YouTube',
-      'Spotify',
-      'Apple Podcast',
-      '喜马拉雅',
-      '云听',
-      '央视频',
-      '抖音精选',
-      '番茄畅听',
     ]);
     expect(
       classifyHubUrl('https://open.spotify.com/episode/x'),

@@ -148,6 +148,8 @@ void main() {
         isFalse);
     expect(LinkResolver.classify('https://www.yangshipin.cn/video/home?vid=1'),
         LinkKind.unsupported);
-    expect(hubPlatforms.map((e) => e.name), containsAll(['云听', '央视频']));
+    // No entry card for collect-only platforms (hidden, not fake).
+    expect(hubPlatforms.map((e) => e.name),
+        isNot(containsAll(['云听', '央视频'])));
   });
 }

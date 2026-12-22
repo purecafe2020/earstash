@@ -89,8 +89,10 @@ void main() {
     L.lang = 'zh';
     expect(L.t('hub_sub'), contains('番茄畅听'));
     expect(L.t('hub_sub'), isNot(contains('番茄听书')));
-    expect(hubPlatforms.map((e) => e.name), contains('抖音精选'));
-    expect(hubPlatforms.map((e) => e.name), contains('番茄畅听'));
+    // Collect-only platforms have no entry card any more; the
+    // official name still applies wherever they are collected.
+    expect(hubPlatformDisplayName(HubPlatform.douyinJingxuan), '抖音精选');
+    expect(hubPlatformDisplayName(HubPlatform.fanqie), '番茄畅听');
     expect(hubPlatforms.map((e) => e.name), isNot(contains('番茄听书')));
   });
 

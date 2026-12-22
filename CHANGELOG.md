@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Account sync + cleaner UI: Bilibili QR login syncs favorite
+  folders (→ playlists) and followings (→ collections);
+  Xiaoyuzhou QR login syncs subscribed podcasts (→ collections),
+  both one-way through the logged-in WebView session, no
+  cookie/token export. The aggregate/hub tab is hidden — sync
+  lives in Settings, the collection queue in My library.
+  Platforms without a real account-sync route (Spotify needs a
+  registered OAuth client id; Apple/喜马拉雅/云听/央视频/
+  抖音精选/番茄畅听) no longer show entry cards; their public
+  search and link collect/jump still work from the search box.
+
 - YouTube library sync (Settings → 同步 YouTube 收藏): one-way
   pull of own subscriptions (→ Ear subscriptions via channel
   RSS), playlists (→ playlists + collections) and liked videos
