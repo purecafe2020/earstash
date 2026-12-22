@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 — account sync (2026-12-22)
 
 - Account sync redesigned for scale: one card per platform
   (name + status + one Log in/Sync button, long-press to
@@ -32,6 +32,8 @@
   WebView). Session never leaves the WebView — no cookie read,
   export or storage; paid/private/age-restricted not bypassed.
   Guest parsing unchanged and still first.
+
+## 0.7.0 — large-screen + queue continue (2026-12-21)
 
 - Queue end under a minute sleep timer now auto-continues with
   featured picks until the timer expires (was: sat silent with the

@@ -11,7 +11,7 @@ import 'i18n.dart';
 
 /// Current app version. Keep in sync with pubspec.yaml; CI stamps the
 /// release from the git tag, this constant drives update comparison.
-const String appVersion = '0.4.3';
+const String appVersion = '0.7.1';
 
 class UpdateInfo {
   const UpdateInfo({
