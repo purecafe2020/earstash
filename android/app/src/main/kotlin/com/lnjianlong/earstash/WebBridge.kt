@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebSettings
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.flutter.plugin.common.MethodCall
@@ -115,6 +116,10 @@ class WebBridge(private val activity: Activity) : MethodChannel.MethodCallHandle
             }
         }
 
+        // 与登录页一致放行第三方 Cookie，登录态跨域才带得上。
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance()
+            .setAcceptThirdPartyCookies(webView, true)
         with(webView.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true

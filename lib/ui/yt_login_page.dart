@@ -52,7 +52,7 @@ class YtLoginPage extends StatefulWidget {
             .push<bool>(MaterialPageRoute(builder: (_) => const YtLoginPage()));
         return ok ?? false;
       }
-      return await openWebLoginPage(ytHome, webDesktopUa);
+      return await openWebLoginPage(ytHome, webAndroidYtLoginUa);
     } on PlatformException catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

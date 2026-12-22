@@ -62,6 +62,17 @@ void main() {
     });
   });
 
+  group('android yt login UA', () {
+    test('firefox UA, no chrome/wv markers', () {
+      // Desktop Chrome UA was blocked by Google in Android
+      // WebView (2026-12-23 device screenshot).
+      expect(webAndroidYtLoginUa, contains('Firefox/'));
+      expect(webAndroidYtLoginUa, contains('Gecko/'));
+      expect(webAndroidYtLoginUa, isNot(contains('Chrome/')));
+      expect(webAndroidYtLoginUa.toLowerCase(), isNot(contains('wv)')));
+    });
+  });
+
   group('webBridgeSupportedFor', () {
     test('windows/android only', () {
       expect(webBridgeSupportedFor(isWindows: true, isAndroid: false), isTrue);
