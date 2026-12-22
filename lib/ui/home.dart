@@ -1550,77 +1550,7 @@ class _SettingsTab extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         _section(context, L.t('account_sync')),
-        // Own-account YouTube login: guest parsing bot-check
-        // fallback. Session stays in the device WebView; only a
-        // local flag is stored (see yt_login_page.dart).
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_circle_outlined),
-          title: Text(L.t('yt_login_title')),
-          subtitle: Text(store.ytLoginDone
-              ? L.t('yt_login_done_sub')
-              : L.t('yt_login_off_sub')),
-          trailing: store.ytLoginDone
-              ? TextButton(
-                  onPressed: () => _turnOffYtLogin(context),
-                  child: Text(L.t('yt_login_turn_off')),
-                )
-              : const Icon(Icons.chevron_right),
-          onTap: () async {
-            final ok = await YtLoginPage.show(context);
-            if (!ok || !context.mounted) return;
-            store.setYtLoginDone(true);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(L.t('yt_login_saved'))),
-            );
-          },
-        ),
-        // One-way pull of own subscriptions/playlists/liked into
-        // Ear subscriptions, playlists and collections.
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.sync_outlined),
-          title: Text(L.t('yt_sync_title')),
-          subtitle: Text(L.t('yt_sync_sub')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _syncYouTube(context),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_circle_outlined),
-          title: Text(L.t('bili_login_title')),
-          subtitle: Text(store.biliLoginDone
-              ? L.t('bili_login_done_sub')
-              : L.t('bili_login_off_sub')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _loginBilibili(context),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.sync_outlined),
-          title: Text(L.t('bili_sync_title')),
-          subtitle: Text(L.t('bili_sync_sub')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _syncBilibili(context),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_circle_outlined),
-          title: Text(L.t('xyz_login_title')),
-          subtitle: Text(store.xyzLoginDone
-              ? L.t('xyz_login_done_sub')
-              : L.t('xyz_login_off_sub')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _loginXiaoyuzhou(context),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.sync_outlined),
-          title: Text(L.t('xyz_sync_title')),
-          subtitle: Text(L.t('xyz_sync_sub')),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _syncXiaoyuzhou(context),
-        ),
+        const _AccountSyncSection(),
         const SizedBox(height: 16),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1667,142 +1597,6 @@ class _SettingsTab extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  Future<void> _syncYouTube(BuildContext context) async {
-    if (!store.ytLoginDone) {
-      final ok = await YtLoginPage.show(context);
-      if (!ok || !context.mounted) return;
-      store.setYtLoginDone(true);
-    }
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L.t('yt_sync_running'))),
-    );
-    try {
-      final r = await syncYouTube(store);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_failed')}$e'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    }
-  }
-
-
-  Future<bool> _loginBilibili(BuildContext context) async {
-    final ok = await WebLoginPage.show(
-      context,
-      title: L.t('bili_login_title'),
-      url: 'https://passport.bilibili.com/login',
-      dialog: L.t('bili_login_dialog'),
-      hint: L.t('bili_login_hint'),
-    );
-    if (!ok || !context.mounted) return false;
-    store.setBiliLoginDone(true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L.t('login_saved'))),
-    );
-    return true;
-  }
-
-  Future<void> _syncBilibili(BuildContext context) async {
-    if (!store.biliLoginDone && !await _loginBilibili(context)) return;
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L.t('bili_sync_running'))),
-    );
-    try {
-      final r = await syncBilibili(store);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_failed')}$e'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    }
-  }
-
-  Future<bool> _loginXiaoyuzhou(BuildContext context) async {
-    final ok = await WebLoginPage.show(
-      context,
-      title: L.t('xyz_login_title'),
-      url: 'https://www.xiaoyuzhoufm.com/',
-      dialog: L.t('xyz_login_dialog'),
-      hint: L.t('xyz_login_hint'),
-    );
-    if (!ok || !context.mounted) return false;
-    store.setXyzLoginDone(true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L.t('login_saved'))),
-    );
-    return true;
-  }
-
-  Future<void> _syncXiaoyuzhou(BuildContext context) async {
-    if (!store.xyzLoginDone && !await _loginXiaoyuzhou(context)) return;
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L.t('xyz_sync_running'))),
-    );
-    try {
-      final r = await syncXiaoyuzhou(store);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${L.t('yt_sync_failed')}$e'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    }
-  }
-
-  Future<void> _turnOffYtLogin(BuildContext context) async {
-    final off = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L.t('yt_login_title')),
-        content: Text(L.t('yt_login_off_dialog')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(L.t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(L.t('yt_login_turn_off')),
-          ),
-        ],
-      ),
-    );
-    if (off == true) store.setYtLoginDone(false);
   }
 
   Future<void> _importOpml(BuildContext context) async {
@@ -2278,5 +2072,256 @@ class _SyncSettings extends StatelessWidget {
             .showSnackBar(SnackBar(content: Text('$e')));
       }
     }
+  }
+}
+
+/// Account sync, one card per platform: name + status, one
+/// button (Log in when signed out, Sync when signed in),
+/// long-press for re-login / clear flag. "Sync all" on top
+/// runs every signed-in platform and reports a combined count.
+/// Adding a platform = one entry in [_platforms].
+class _AccountSyncSection extends StatefulWidget {
+  const _AccountSyncSection();
+
+  @override
+  State<_AccountSyncSection> createState() => _AccountSyncSectionState();
+}
+
+class _SyncPlatform {
+  const _SyncPlatform({
+    required this.id,
+    required this.icon,
+    required this.nameKey,
+    required this.descKey,
+    required this.loggedIn,
+    required this.login,
+    required this.run,
+    required this.logout,
+  });
+  final String id;
+  final IconData icon;
+  final String nameKey;
+  final String descKey;
+  final bool Function() loggedIn;
+  final Future<bool> Function(BuildContext) login;
+  final Future<String> Function() run; // returns summary
+  final void Function() logout;
+}
+
+class _AccountSyncSectionState extends State<_AccountSyncSection> {
+  final Set<String> _busy = {};
+
+  List<_SyncPlatform> get _platforms => [
+        _SyncPlatform(
+          id: 'youtube',
+          icon: Icons.play_circle_outline,
+          nameKey: 'sync_yt_name',
+          descKey: 'sync_yt_desc',
+          loggedIn: () => store.ytLoginDone,
+          login: _loginYouTube,
+          run: () async => (await syncYouTube(store)).summary(),
+          logout: () => store.setYtLoginDone(false),
+        ),
+        _SyncPlatform(
+          id: 'bilibili',
+          icon: Icons.tv_outlined,
+          nameKey: 'sync_bili_name',
+          descKey: 'sync_bili_desc',
+          loggedIn: () => store.biliLoginDone,
+          login: _loginBilibili,
+          run: () async => (await syncBilibili(store)).summary(),
+          logout: () => store.setBiliLoginDone(false),
+        ),
+        _SyncPlatform(
+          id: 'xiaoyuzhou',
+          icon: Icons.podcasts_outlined,
+          nameKey: 'sync_xyz_name',
+          descKey: 'sync_xyz_desc',
+          loggedIn: () => store.xyzLoginDone,
+          login: _loginXiaoyuzhou,
+          run: () async => (await syncXiaoyuzhou(store)).summary(),
+          logout: () => store.setXyzLoginDone(false),
+        ),
+      ];
+
+  String _status(_SyncPlatform p) {
+    if (!p.loggedIn()) {
+      return '${L.t('sync_not_logged_in')} · ${L.t(p.descKey)}';
+    }
+    final ms = store.lastSyncMs[p.id] ?? 0;
+    final summary = store.lastSyncSummary[p.id];
+    if (ms == 0 || summary == null) return L.t('sync_logged_in_never');
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    final when =
+        '${t.month}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+    return '${L.t('sync_last')} $when · $summary';
+  }
+
+  Future<void> _tap(_SyncPlatform p) async {
+    if (_busy.isNotEmpty) return;
+    if (!p.loggedIn()) {
+      await p.login(context);
+      if (mounted) setState(() {});
+      return;
+    }
+    await _syncOne(p, report: true);
+  }
+
+  Future<String?> _syncOne(_SyncPlatform p,
+      {required bool report}) async {
+    setState(() => _busy.add(p.id));
+    try {
+      final summary = await p.run();
+      store.recordSync(p.id, summary);
+      if (report && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:
+              Text('${L.t(p.nameKey)} ${L.t('yt_sync_done')}$summary'),
+          duration: const Duration(seconds: 8),
+        ));
+      }
+      return summary;
+    } catch (e) {
+      if (report && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:
+              Text('${L.t(p.nameKey)} ${L.t('yt_sync_failed')}$e'),
+          duration: const Duration(seconds: 8),
+        ));
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _busy.remove(p.id));
+    }
+  }
+
+  Future<void> _syncAll() async {
+    if (_busy.isNotEmpty) return;
+    final ready = _platforms.where((p) => p.loggedIn()).toList();
+    if (ready.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(L.t('sync_all_none'))));
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(L.t('sync_all_running'))));
+    final parts = <String>[];
+    for (final p in ready) {
+      final s = await _syncOne(p, report: false);
+      parts.add('${L.t(p.nameKey)}: ${s ?? L.t('yt_sync_failed')}');
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${L.t('yt_sync_done')}${parts.join('；')}'),
+      duration: const Duration(seconds: 10),
+    ));
+  }
+
+  Future<void> _menu(_SyncPlatform p) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.login_outlined),
+            title: Text(L.t('sync_relogin')),
+            onTap: () => Navigator.pop(ctx, 'relogin'),
+          ),
+          if (p.loggedIn())
+            ListTile(
+              leading: const Icon(Icons.logout_outlined),
+              title: Text(L.t('sync_logout')),
+              onTap: () => Navigator.pop(ctx, 'logout'),
+            ),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'relogin') {
+      await p.login(context);
+    } else if (choice == 'logout') {
+      p.logout();
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<bool> _loginYouTube(BuildContext context) async {
+    final ok = await YtLoginPage.show(context);
+    if (!ok || !context.mounted) return false;
+    store.setYtLoginDone(true);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(L.t('yt_login_saved'))));
+    return true;
+  }
+
+  Future<bool> _loginBilibili(BuildContext context) async {
+    final ok = await WebLoginPage.show(
+      context,
+      title: L.t('bili_login_title'),
+      url: 'https://passport.bilibili.com/login',
+      dialog: L.t('bili_login_dialog'),
+      hint: L.t('bili_login_hint'),
+    );
+    if (!ok || !context.mounted) return false;
+    store.setBiliLoginDone(true);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(L.t('login_saved'))));
+    return true;
+  }
+
+  Future<bool> _loginXiaoyuzhou(BuildContext context) async {
+    final ok = await WebLoginPage.show(
+      context,
+      title: L.t('xyz_login_title'),
+      url: 'https://www.xiaoyuzhoufm.com/',
+      dialog: L.t('xyz_login_dialog'),
+      hint: L.t('xyz_login_hint'),
+    );
+    if (!ok || !context.mounted) return false;
+    store.setXyzLoginDone(true);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(L.t('login_saved'))));
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: _busy.isEmpty ? _syncAll : null,
+          icon: const Icon(Icons.sync),
+          label: Text(
+              '${L.t('sync_all')} · ${L.t('sync_all_sub')}'),
+        ),
+        const SizedBox(height: 8),
+        for (final p in _platforms)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: Icon(p.icon),
+              title: Text(L.t(p.nameKey)),
+              subtitle: Text(_status(p)),
+              trailing: _busy.contains(p.id)
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : FilledButton.tonal(
+                      onPressed:
+                          _busy.isEmpty ? () => _tap(p) : null,
+                      child: Text(p.loggedIn()
+                          ? L.t('sync_btn_now')
+                          : L.t('sync_btn_login')),
+                    ),
+              onTap: () => _tap(p),
+              onLongPress: () => _menu(p),
+            ),
+          ),
+      ],
+    );
   }
 }

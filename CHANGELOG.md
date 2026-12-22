@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Account sync redesigned for scale: one card per platform
+  (name + status + one Log in/Sync button, long-press to
+  re-login or clear the flag), "Sync all" on top syncs every
+  signed-in platform with a combined report; last sync time
+  and counts persist and show on each card.
+
 - Account sync + cleaner UI: Bilibili QR login syncs favorite
   folders (→ playlists) and followings (→ collections);
   Xiaoyuzhou QR login syncs subscribed podcasts (→ collections),

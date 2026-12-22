@@ -63,6 +63,18 @@ class Store extends ChangeNotifier {
     xyzLoginDone = v;
     save();
   }
+
+  // Last account-sync outcome per platform ('youtube'/'bilibili'/
+  // 'xiaoyuzhou'): summary text + epoch ms, shown on the one-row
+  // sync cards in Settings so state survives restarts.
+  Map<String, String> lastSyncSummary = {};
+  Map<String, int> lastSyncMs = {};
+
+  void recordSync(String platform, String summary) {
+    lastSyncSummary[platform] = summary;
+    lastSyncMs[platform] = DateTime.now().millisecondsSinceEpoch;
+    save();
+  }
   // Recent aggregate-search keywords under one key ('all'),
   // newest first. Legacy bili|yt|want lists are merged on load.
   Map<String, List<String>> searchHistory = {};
@@ -192,6 +204,14 @@ class Store extends ChangeNotifier {
         biliLoginDone = (j['biliLoginDone'] as bool?) ?? false;
         xyzLoginDone = (j['xyzLoginDone'] as bool?) ?? false;
         LinkResolver.ytLoginDone = ytLoginDone;
+        if (j['lastSyncSummary'] is Map) {
+          lastSyncSummary = (j['lastSyncSummary'] as Map)
+              .map((k, v) => MapEntry(k.toString(), v.toString()));
+        }
+        if (j['lastSyncMs'] is Map) {
+          lastSyncMs = (j['lastSyncMs'] as Map).map(
+              (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0));
+        }
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -312,6 +332,10 @@ class Store extends ChangeNotifier {
       'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
       'ytLoginDone': ytLoginDone,
+      'biliLoginDone': biliLoginDone,
+      'xyzLoginDone': xyzLoginDone,
+      'lastSyncSummary': lastSyncSummary,
+      'lastSyncMs': lastSyncMs,
       'searchHistory': searchHistory,
       'regionMode': regionMode.name,
       'domesticSearchSource': domesticSearchSource.name,
