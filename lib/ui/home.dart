@@ -24,6 +24,7 @@ import '../core/updater.dart';
 import '../core/rss.dart';
 import '../core/sub_updates.dart';
 import '../core/sync.dart';
+import '../core/yt_sync.dart';
 import '../main.dart';
 import 'cache_actions.dart';
 import 'catalog_page.dart';
@@ -1510,6 +1511,16 @@ class _SettingsTab extends StatelessWidget {
             );
           },
         ),
+        // One-way pull of own subscriptions/playlists/liked into
+        // Ear subscriptions, playlists and collections.
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sync_outlined),
+          title: Text(L.t('yt_sync_title')),
+          subtitle: Text(L.t('yt_sync_sub')),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _syncYouTube(context),
+        ),
         const SizedBox(height: 16),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1556,6 +1567,36 @@ class _SettingsTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _syncYouTube(BuildContext context) async {
+    if (!store.ytLoginDone) {
+      final ok = await YtLoginPage.show(context);
+      if (!ok || !context.mounted) return;
+      store.setYtLoginDone(true);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(L.t('yt_sync_running'))),
+    );
+    try {
+      final r = await syncYouTube(store);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_done')}${r.summary()}'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${L.t('yt_sync_failed')}$e'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    }
   }
 
   Future<void> _turnOffYtLogin(BuildContext context) async {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- YouTube library sync (Settings → 同步 YouTube 收藏): one-way
+  pull of own subscriptions (→ Ear subscriptions via channel
+  RSS), playlists (→ playlists + collections) and liked videos
+  (→ YouTube · 喜欢 playlist) through the logged-in WebView
+  session (Innertube browse, continuation paging, dedupe on
+  re-sync). Never writes back; no cookie export.
+
 - YouTube own-account login (Settings): when guest parsing is
   bot-checked (LOGIN_REQUIRED), retry inside the device WebView
   with the user's own session (Windows WebView2 / Android

@@ -182,6 +182,11 @@ class L {
       'yt_login_webview2_missing':
           '这台 Windows 电脑没有安装 WebView2 运行时，无法打开登录页。请安装微软 WebView2 Runtime 后重试。',
       'yt_login_failed': '登录页打开失败：',
+      'yt_sync_title': '同步 YouTube 收藏',
+      'yt_sync_sub': '订阅频道+播放列表+喜欢，单向拉取到本机，不回写',
+      'yt_sync_running': '正在同步 YouTube 收藏…',
+      'yt_sync_done': '同步完成：',
+      'yt_sync_failed': '同步失败：',
       'free_sub': '精选聚合 · 自建播单 · 分享与推流导出，全部免费，无付费墙',
       'catalog_browse': '浏览精选目录',
       'catalog_hint': '按语言 / 分类挑，订阅或把最新单集加入播单',
@@ -489,6 +494,11 @@ class L {
       'yt_login_webview2_missing':
           'WebView2 Runtime is not installed on this Windows PC, so the login page cannot open. Install Microsoft WebView2 Runtime and retry.',
       'yt_login_failed': 'Could not open the login page: ',
+      'yt_sync_title': 'Sync YouTube library',
+      'yt_sync_sub': 'Subscriptions + playlists + liked, one-way pull, never writes back',
+      'yt_sync_running': 'Syncing your YouTube library…',
+      'yt_sync_done': 'Sync done: ',
+      'yt_sync_failed': 'Sync failed: ',
       'free_sub': 'Curated aggregation, your playlists, share & push export — all free, no paywall',
       'catalog_browse': 'Browse curated catalog',
       'catalog_hint': 'Pick by language / category; subscribe or add latest episodes to a playlist',
