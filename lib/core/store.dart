@@ -155,10 +155,15 @@ class Store extends ChangeNotifier {
     if (_loaded) return;
     final dir = await getApplicationDocumentsDirectory();
     _file = File('${dir.path}/earstash.json');
-    if (await _file!.exists()) {
+    // Main file first, then the last-known-good .bak: a kill or
+    // power loss mid-write must not zero the library (the old
+    // direct writeAsString truncated the only copy, and the
+    // catch below then started clean and overwrote it).
+    for (final candidate in [_file!, File('${_file!.path}.bak')]) {
+      if (!await candidate.exists()) continue;
       try {
         final j =
-            jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
+            jsonDecode(await candidate.readAsString()) as Map<String, dynamic>;
         subscriptions = ((j['subscriptions'] as List?) ?? [])
             .map(
               (e) => Subscription.fromJson(Map<String, dynamic>.from(e as Map)),
@@ -258,8 +263,10 @@ class Store extends ChangeNotifier {
                 .toList(),
           ),
         );
+        break; // parsed OK; do not consult the backup
       } catch (_) {
-        // Corrupt store: start clean rather than crash.
+        // Corrupt candidate: try the backup; if both fail,
+        // start clean rather than crash.
       }
     }
     _loaded = true;
@@ -301,7 +308,24 @@ class Store extends ChangeNotifier {
     _saveWaiters.clear();
     try {
       final encoded = await compute(_encodeSnapshot, _snapshot());
-      await _file!.writeAsString(encoded);
+      // Atomic-ish replace: write tmp fully (flushed), keep the
+      // previous good file as .bak, then rename over. A crash
+      // anywhere leaves either the old or the new complete
+      // file, never a truncated only copy.
+      final tmp = File('${_file!.path}.tmp');
+      await tmp.writeAsString(encoded, flush: true);
+      try {
+        if (await _file!.exists()) {
+          await _file!.copy('${_file!.path}.bak');
+        }
+      } catch (_) {}
+      try {
+        await tmp.rename(_file!.path);
+      } on FileSystemException {
+        // Windows rename cannot overwrite an existing file.
+        if (await _file!.exists()) await _file!.delete();
+        await tmp.rename(_file!.path);
+      }
     } catch (_) {
       // Persistence failure must not crash the UI; next save retries.
     }

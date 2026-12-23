@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup (Android <= 11): only the library store file.
+     Subscriptions/playlists/collections/progress survive a
+     reinstall/device move; WebView login cookies and caches
+     are deliberately NOT backed up. -->
+<full-backup-content>
+    <include domain="root" path="app_flutter/earstash.json"/>
+</full-backup-content>

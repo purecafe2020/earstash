@@ -103,6 +103,9 @@ class WebBridge(private val activity: Activity) : MethodChannel.MethodCallHandle
         fun finish(text: String?, errorCode: String?, errorMsg: String?) {
             if (finished) return
             finished = true
+            // 求值期间页面可能刷新登录 Cookie，落盘后再销毁，
+            // 下次登录页/求值带得上同一会话。只 flush 不读取。
+            CookieManager.getInstance().flush()
             mainHandler.post {
                 if (activeWebView === webView) activeWebView = null
                 try {
@@ -178,6 +181,18 @@ class WebBridge(private val activity: Activity) : MethodChannel.MethodCallHandle
         }
 
         webView.webViewClient = object : WebViewClient() {
+            // 页面跳 App scheme 时别让隐藏 WebView 变成错误页
+            // 把求值拖到超时；拦截非 http(s) 跳转留在原页。
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+            ): Boolean {
+                val scheme = request?.url?.scheme?.lowercase()
+                return scheme != null && scheme != "http" &&
+                    scheme != "https" && scheme != "about" &&
+                    scheme != "data" && scheme != "blob"
+            }
+
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
                 poll()
             }

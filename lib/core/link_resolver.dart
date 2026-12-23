@@ -989,10 +989,13 @@ class LinkResolver {
         failures.add('own-login: $e');
       }
     }
-    final guidance = !ytLoginDone &&
-            failures.any((f) => f.contains('LOGIN_REQUIRED'))
-        ? '；游客解析被机器人检查拦截，可在设置里登录自己的 YouTube 账号后重试'
-        : '';
+    final botChecked =
+        failures.any((f) => f.contains('LOGIN_REQUIRED'));
+    final guidance = !botChecked
+        ? ''
+        : !ytLoginDone
+            ? '；游客解析被机器人检查拦截，可在设置里登录自己的 YouTube 账号后重试'
+            : '；已记录的 YouTube 登录态可能已失效，请在设置里重新登录后重试';
     throw Exception(
       'YouTube resolve failed — ${failures.join(' | ')}$guidance',
     );

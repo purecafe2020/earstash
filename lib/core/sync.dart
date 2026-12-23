@@ -37,6 +37,12 @@ class SyncBundle {
         'recent': s.recent.map((e) => e.toJson()).toList(),
         'interests': s.interests,
         'interestsChosen': s.interestsChosen,
+        'themeMode': s.themeMode,
+        'largeScreenMode': s.largeScreenMode,
+        'language': s.language,
+        'speed': s.speed,
+        'bilingualSubtitles': s.bilingualSubtitles,
+        'autoContinueFeatured': s.autoContinueFeatured,
         'regionMode': s.regionMode.name,
         'domesticSearchSource': s.domesticSearchSource.name,
         'overseasSearchSource': s.overseasSearchSource.name,
@@ -85,9 +91,14 @@ class SyncBundle {
         s.playlists.add(p);
         lists++;
       } else {
-        for (final t in p.tracks) {
-          if (!mine.tracks.any((x) => x.id == t.id)) mine.tracks.add(t);
-        }
+        // Playlist default tracks is const []: reassign a
+        // growable copy instead of .add (which would throw).
+        final have = mine.tracks.map((x) => x.id).toSet();
+        mine.tracks = [
+          ...mine.tracks,
+          for (final t in p.tracks)
+            if (have.add(t.id)) t,
+        ];
       }
     }
     for (final e in (j['collections'] as List?) ?? []) {
@@ -109,6 +120,20 @@ class SyncBundle {
       if (!s.recent.any((x) => x.id == t.id)) s.recent.add(t);
     }
     if (s.recent.length > 30) s.recent = s.recent.sublist(0, 30);
+    // Plain settings (older codes lack them; only apply present
+    // keys so a v1 code from an old build never resets these).
+    if (j['themeMode'] is String) s.themeMode = j['themeMode'] as String;
+    if (j['largeScreenMode'] is String) {
+      s.largeScreenMode = j['largeScreenMode'] as String;
+    }
+    if (j['language'] is String) s.language = j['language'] as String;
+    if (j['speed'] is num) s.speed = (j['speed'] as num).toDouble();
+    if (j['bilingualSubtitles'] is bool) {
+      s.bilingualSubtitles = j['bilingualSubtitles'] as bool;
+    }
+    if (j['autoContinueFeatured'] is bool) {
+      s.autoContinueFeatured = j['autoContinueFeatured'] as bool;
+    }
     if (j['regionMode'] is String) {
       s.regionMode = regionModeFrom(
         j['regionMode'] as String,

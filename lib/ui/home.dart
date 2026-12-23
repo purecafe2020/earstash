@@ -2061,7 +2061,7 @@ class _SyncSettings extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${L.t('sync_done')}: +${counts['subscriptions']} ${L.t('subscriptions')} · +${counts['progress']} ${L.t('continue')}',
+              '${L.t('sync_done')}: +${counts['subscriptions']} ${L.t('subscriptions')} · +${counts['playlists']} ${L.t('playlists')} · +${counts['collections']} ${L.t('collection_queue')} · +${counts['progress']} ${L.t('continue')}',
             ),
           ),
         );
@@ -2183,10 +2183,17 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
       }
       return summary;
     } catch (e) {
+      // Flag says signed in but the WebView session is gone
+      // (expired, or Done tapped without logging in): clear the
+      // stale flag so the card offers Log in again instead of
+      // looping on Sync -> NOT_SIGNED_IN forever.
+      final expired = '$e'.contains('NOT_SIGNED_IN');
+      if (expired) p.logout();
       if (report && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content:
-              Text('${L.t(p.nameKey)} ${L.t('yt_sync_failed')}$e'),
+          content: Text(expired
+              ? '${L.t(p.nameKey)} ${L.t('sync_session_expired')}'
+              : '${L.t(p.nameKey)} ${L.t('yt_sync_failed')}$e'),
           duration: const Duration(seconds: 8),
         ));
       }

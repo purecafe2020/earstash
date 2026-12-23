@@ -65,7 +65,7 @@ class BiliSyncResult {
   String summary() =>
       '收藏夹 +$foldersAdded/$foldersTotal（视频 +$tracksAdded）· '
       '关注UP +$followingsAdded/$followingsTotal'
-      '${errors.isEmpty ? '' : ' · 失败：${errors.entries.map((e) => '${e.key} ${e.value}').join('；')}'}';
+      '${errors.isEmpty ? '' : ' · 未完整/失败：${errors.entries.map((e) => '${e.key} ${e.value}').join('；')}'}';
 }
 
 /// Page-context JS: nav (login check + mid) -> created fav
@@ -91,6 +91,8 @@ String biliSyncJs() => r'''
     out.folders=(f&&f.list)||[];
   }catch(e){out.errors.folders=String(e&&e.message||e);}
   var folders=(out.folders||[]).slice(0,50);
+  if((out.folders||[]).length>50)
+    out.errors.truncated='收藏夹超过50个，只同步前50个';
   for(var i=0;i<folders.length;i++){
     var fid=folders[i].id, medias=[];
     try{
@@ -100,6 +102,8 @@ String biliSyncJs() => r'''
         var list=(d&&d.medias)||[];
         medias=medias.concat(list);
         if(!d||!d.has_more||list.length===0)break;
+        if(pn===10)out.errors['folder:'+fid+'-truncated']=
+          '该收藏夹超过400条，只同步前400条';
       }
       out.folderVideos[fid]=medias;
     }catch(e){out.errors['folder:'+fid]=String(e&&e.message||e);}
@@ -111,6 +115,8 @@ String biliSyncJs() => r'''
       var gl=(g&&g.list)||[];
       out.followings=out.followings.concat(gl);
       if(gl.length<50)break;
+      if(p===20)out.errors['followings-truncated']=
+        '关注UP超过1000个，只同步前1000个';
     }
   }catch(e){out.errors.followings=String(e&&e.message||e);}
   return JSON.stringify(out);
@@ -259,7 +265,9 @@ class XyzPodcast {
 
 class XyzSyncResult {
   int added = 0, total = 0;
-  String summary() => '订阅播客 +$added/$total';
+  bool truncated = false;
+  String summary() =>
+      '订阅播客 +$added/$total${truncated ? ' · 未完整：订阅超过500个，只同步前500个' : ''}';
 }
 
 /// Page-context JS: find the web session token in page storage
@@ -307,6 +315,7 @@ String xyzSyncJs() => r'''
     var items=Array.isArray(j.data)?j.data:
       (j.data&&Array.isArray(j.data.data)?j.data.data:[]);
     if(!loadMoreKey||items.length===0)break;
+    if(p===19)return JSON.stringify({pages:pages,truncated:true});
   }
   return JSON.stringify({pages:pages});
 })()''';
@@ -367,6 +376,7 @@ Future<XyzSyncResult> syncXiaoyuzhou(Store store) async {
   final text = await evalOnWebPage('https://www.xiaoyuzhoufm.com/',
       webDesktopUa, xyzSyncJs(), const Duration(seconds: 120));
   final result = importXyzSync(store, parseXyzSubscriptions(text));
+  result.truncated = text.contains('"truncated":true');
   await store.save();
   return result;
 }

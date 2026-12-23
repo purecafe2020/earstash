@@ -65,7 +65,7 @@ class YtSyncResult {
       '播放列表 +$playlistsAdded/$playlistsTotal'
       '（曲目 +$playlistTracksAdded）· '
       '喜欢 +$likedAdded/$likedTotal'
-      '${errors.isEmpty ? '' : ' · 失败：${errors.entries.map((e) => '${e.key} ${e.value}').join('；')}'}';
+      '${errors.isEmpty ? '' : ' · 未完整/失败：${errors.entries.map((e) => '${e.key} ${e.value}').join('；')}'}';
 }
 
 // ---- JS builders (pure, unit-tested) ----
@@ -136,6 +136,8 @@ $_ytBrowsePrelude
       try{
         var pages=await browseAll(ids[i],maxPages);
         out[name]={pages:pages};
+        if(pages.length>=maxPages&&findToken(pages[pages.length-1]))
+          out[name].truncated=true;
         var s=JSON.stringify(pages);
         if(s.indexOf('playlistRenderer')>=0||
            s.indexOf('LOCKUP_CONTENT_TYPE_PLAYLIST')>=0||
@@ -322,6 +324,9 @@ YtSyncData parseYtSync(String text) {
     final s = j[name];
     if (s is Map) {
       if (s['error'] != null) errors[name] = '${s['error']}';
+      if (s['truncated'] == true) {
+        errors['$name-truncated'] = '条目较多，已达单次同步上限，只同步了前一部分';
+      }
       return s['pages'];
     }
     errors[name] = 'missing section';
@@ -417,6 +422,9 @@ Future<YtSyncResult> syncYouTube(Store store) async {
       ytSyncJs(), const Duration(seconds: 120));
   final data = parseYtSync(text);
   final tracks = <String, List<YtVideo>>{};
+  if (data.playlists.length > 50) {
+    data.errors['playlists-truncated'] = '播放列表超过50个，只拉前50个的曲目';
+  }
   final ids = data.playlists.take(50).map((p) => p.id).toList();
   if (ids.isNotEmpty) {
     try {
