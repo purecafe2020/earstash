@@ -320,6 +320,13 @@ check("signing: CI fails early without ANDROID_KEYSTORE_B64",
 check("signing: keystore gitignored, versionCode stamps run_number",
       "signing/" in read(".gitignore")
       and workflow.count("github.run_number") >= 2)
+# ScreenBridge CI 2026-12-23 #48: bare `profile {` in buildTypes is a
+# Kotlin DSL script compilation error (type-safe accessors exist only
+# for AGP's debug/release; Flutter creates profile at apply time, so
+# it must be addressed via getByName). Same for any custom name.
+check("gradle: no bare custom buildType accessor (use getByName)",
+      not re.search(r"(?m)^\s*(profile|staging|qa)\s*\{", gradle)
+      and 'getByName("profile")' in gradle)
 check("backup: allowBackup + rules keep store, exclude webview",
       'android:allowBackup="true"' in manifest
       and "app_flutter/earstash.json" in read(

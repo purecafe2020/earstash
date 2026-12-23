@@ -70,7 +70,14 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        profile {
+        // No bare profile accessor in Kotlin DSL: type-safe accessors
+        // exist only for AGP's debug/release. The Flutter Gradle plugin
+        // creates the profile build type (initWith debug) when applied
+        // in the plugins block above, so getByName finds it; create()
+        // would duplicate it and maybeCreate() could silently make a
+        // bare one without the debug defaults. (ScreenBridge CI
+        // 2026-12-23 #48: script compilation error on bare accessor.)
+        getByName("profile") {
             if (releaseKeyFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
