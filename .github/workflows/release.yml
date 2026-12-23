@@ -99,6 +99,9 @@ jobs:
           粘贴链接，熄屏听：播客 RSS / B站·YouTube 链接转音频 / 本地文件 / 文字转听书。
           Paste a link, pocket your phone, keep listening.
 
+          本版修复手机登录（YouTube 避免嵌入式浏览器拦截，B站/小宇宙改短信/验证码引导）并固定安卓签名，以后可直接覆盖更新。
+          ⚠️ 一次性过渡：从 v0.7.1 及更早升级可能提示签名冲突。请先在旧版导出同步码，再卸载旧版、安装本版并导入同步码；未导出就卸载会丢订阅。
+
           Windows exe 未签名，首次运行点「更多信息 → 仍要运行」。
           "@
           if (gh release view $tag 2>$null) {
@@ -212,5 +215,5 @@ jobs:
             gh release upload "$tag" staging/* --clobber
           else
             gh release create "$tag" staging/* --title "$tag" \
-              --notes "Earstash $tag — Android + Windows（Windows 包由另一构建任务随后附上）"
+              --notes "Earstash $tag — Android + Windows。⚠️ 从 v0.7.1 及更早升级可能提示签名冲突：先在旧版导出同步码，再卸载旧版、安装本版并导入，未导出就卸载会丢订阅。"
           fi

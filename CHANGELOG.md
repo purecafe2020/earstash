@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.2 — login & signing fix (2026-12-23)
+
+- **Login fixes**: YouTube phone login uses a shared Firefox
+  identity to avoid embedded-browser blocking; Bilibili and
+  Xiaoyuzhou phone login now guide SMS/verification-code sign-in
+  (scanning your own phone's QR code is impossible); popup,
+  back-key and cookie-flush fixes; expired sign-in flags clear
+  themselves instead of looping sync. Real-account login on
+  device still being verified — please report platform + exact
+  prompt if blocked.
+- **Fixed Android signing**: releases now use one fixed key, so
+  future updates install over the old version. **One-time
+  transition**: v0.7.1 and earlier were signed with random debug
+  keys, so upgrading to 0.7.2 may report a signature conflict.
+  Export your sync code first, then uninstall the old version,
+  install 0.7.2 and import the sync code — do not uninstall
+  before exporting, or subscriptions will be lost.
+
 ## 0.7.1 — account sync (2026-12-22)
 
 - Account sync redesigned for scale: one card per platform
