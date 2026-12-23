@@ -303,6 +303,29 @@ check("ci: android transient retry once + gradle cause annotations",
       and "What went wrong" in workflow
       and "::error::" in workflow)
 check("audit: forces UTF-8 stdout (windows cp1252)", "reconfigure(encoding='utf-8'" in read("scripts/audit-build.py"))
+# 13. Fixed Android signing (2026-12-23): release must never fall
+# back to the per-runner random debug key (signature conflict on
+# upgrade -> forced uninstall -> subscriptions wiped).
+check("signing: fixed keystore signing/earstash.jks PKCS12",
+      'signing/earstash.jks' in gradle and 'storeType = "PKCS12"' in gradle
+      and 'keyAlias = "earstash"' in gradle)
+check("signing: release never debug fallback, fails without key",
+      'getByName("debug")' not in gradle
+      and "Release signing key missing" in gradle
+      and "key.properties" not in gradle)
+check("signing: CI fails early without ANDROID_KEYSTORE_B64",
+      "ANDROID_KEYSTORE_B64 secret is not set" in workflow
+      and "APK will use debug signing" not in workflow
+      and "ANDROID_KEY_PROPERTIES" not in workflow)
+check("signing: keystore gitignored, versionCode stamps run_number",
+      "signing/" in read(".gitignore")
+      and workflow.count("github.run_number") >= 2)
+check("backup: allowBackup + rules keep store, exclude webview",
+      'android:allowBackup="true"' in manifest
+      and "app_flutter/earstash.json" in read(
+          "android/app/src/main/res/xml/backup_rules.xml")
+      and "app_flutter/earstash.json" in read(
+          "android/app/src/main/res/xml/data_extraction_rules.xml"))
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")
 sys.exit(1 if failed else 0)

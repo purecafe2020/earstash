@@ -1,6 +1,3 @@
-import java.util.Properties
-import java.io.FileInputStream
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -38,29 +35,66 @@ android {
         }
     }
 
-    // Optional release signing: CI restores key.properties + signing/earstash.jks
-    // from repo secrets when configured; otherwise debug signing (first release).
-    val keyPropsFile = rootProject.file("../key.properties")
-    if (keyPropsFile.exists()) {
-        val keyProps = Properties()
-        keyProps.load(FileInputStream(keyPropsFile))
-        signingConfigs {
-            create("release") {
-                keyAlias = keyProps["keyAlias"] as String
-                keyPassword = keyProps["keyPassword"] as String
-                storeFile = file(keyProps["storeFile"] as String)
-                storePassword = keyProps["storePassword"] as String
-            }
+    // Fixed signing key shared by local and CI builds so every
+    // release can overwrite the previous install. The keystore
+    // file itself is NEVER committed: locally it lives at
+    // signing/earstash.jks (repo root, gitignored), in CI it is
+    // restored from the ANDROID_KEYSTORE_B64 repo secret.
+    // NEVER fall back to the debug key for release: CI runners
+    // generate a fresh random debug key per run, so debug-signed
+    // releases each have a different signature, upgrade installs
+    // fail with a signature conflict, and the forced uninstall
+    // wipes subscriptions. That was the pre-fix behaviour.
+    val releaseKeyFile = rootProject.file("../signing/earstash.jks")
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKeyFile
+            storeType = "PKCS12"
+            storePassword = "earstash"
+            keyAlias = "earstash"
+            keyPassword = "earstash"
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keyPropsFile.exists()) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
+        }
+        // Debug/profile also use the fixed key when it is present,
+        // so a locally built debug APK can overwrite the installed
+        // release (and vice versa) without a signature conflict.
+        // Fresh clones without the keystore keep the standard
+        // debug key so `flutter run` still works for contributors.
+        debug {
+            if (releaseKeyFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
             }
+        }
+        profile {
+            if (releaseKeyFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+}
+
+// Release builds FAIL without the fixed keystore instead of
+// silently producing an incompatible debug-signed APK. Checked
+// when a Release task is about to run (not at configuration
+// time) so debug builds on a fresh clone without the keystore
+// still work.
+tasks.matching { it.name.contains("Release") }.configureEach {
+    doFirst {
+        val keyFile = rootProject.file("../signing/earstash.jks")
+        if (!keyFile.exists()) {
+            throw GradleException(
+                "Release signing key missing: signing/earstash.jks " +
+                "(repo root). Put the fixed Earstash keystore there " +
+                "locally, or set the ANDROID_KEYSTORE_B64 repo secret " +
+                "in CI. Refusing to fall back to debug signing: a " +
+                "debug-signed APK cannot upgrade an existing install " +
+                "and the forced uninstall wipes user data."
+            )
         }
     }
 }
