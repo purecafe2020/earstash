@@ -16,7 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * WebView 桥（earstash/web）：YouTube 自己的账号登录用，
+ * WebView 桥（earstash/web）：B站/小宇宙账号登录与同步用，
  * 镜像 ScreenBridge DouyinWebBridge 的 evalOnPage/openLoginPage。
  *
  * 用户在官方页面用自己的账号登录一次，登录态只留在 WebView
@@ -44,9 +44,9 @@ class WebBridge(private val activity: Activity) : MethodChannel.MethodCallHandle
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "evalOnPage" -> {
-                // 在页面上下文执行 JS 取回字符串（YouTube 解析：
-                // 以用户自己的登录态调 player 接口，Cookie 由
-                // WebView 会话自动携带，不读取不导出）。
+                // 在页面上下文执行 JS 取回字符串（B站/小宇宙
+                // 同步：以用户自己的登录态调官方接口，Cookie
+                // 由 WebView 会话自动携带，不读取不导出）。
                 val url = call.argument<String>("url") ?: ""
                 val timeoutMs = call.argument<Int>("timeoutMs") ?: 30_000
                 val userAgent = call.argument<String>("userAgent") ?: DEFAULT_UA

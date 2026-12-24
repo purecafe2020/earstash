@@ -296,7 +296,19 @@ check("large screen: leanback launcher + banner + tv/car detect + manual overrid
       and "largeScreenMode" in read("lib/core/store.dart")
       and "NavigationRail" in home
       and (ROOT / "android/app/src/main/res/drawable-xhdpi/tv_banner.png").exists())
-failed = [r for r in results if not r[1]]
+# 14. YouTube login/sync removed (2026-12-24): Google blocks
+# embedded-WebView sign-in (Firefox UA included, device-verified),
+# so no dead entry, flag or signed-in retry may creep back.
+# Guest search/parse/collect and Bili/Xiaoyuzhou sync stay.
+check("youtube: no login/sync entry, flag or auth retry in lib/",
+      not (ROOT / "lib/ui/yt_login_page.dart").exists()
+      and not (ROOT / "lib/core/yt_sync.dart").exists()
+      and all(k not in lib_src for k in
+              ["ytLoginDone", "syncYouTube", "YtLoginPage",
+               "webAndroidYtLoginUa", "shouldTryYtAuth",
+               "sync_yt_name", "yt_login_title"])
+      and "syncBilibili" in read("lib/core/account_sync.dart")
+      and "syncXiaoyuzhou" in read("lib/core/account_sync.dart"))
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",
       "transient network failure suspected; retrying once" in workflow
@@ -333,6 +345,7 @@ check("backup: allowBackup + rules keep store, exclude webview",
           "android/app/src/main/res/xml/backup_rules.xml")
       and "app_flutter/earstash.json" in read(
           "android/app/src/main/res/xml/data_extraction_rules.xml"))
+failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")
 sys.exit(1 if failed else 0)

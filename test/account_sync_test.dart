@@ -114,11 +114,16 @@ void main() {
 
   test('only syncable platforms keep an entry; space pages not playable',
       () {
+    // YouTube has no entry: Google blocks embedded-WebView
+    // sign-in, so its login/sync was removed (2026-12-24);
+    // guest collect/play classification still works.
     expect(hubPlatforms.map((e) => e.platform), [
       HubPlatform.bilibili,
       HubPlatform.xiaoyuzhou,
-      HubPlatform.youtube,
     ]);
+    expect(hubPlatformDisplayName(HubPlatform.youtube), 'YouTube');
+    expect(classifyHubUrl('https://www.youtube.com/watch?v=abc'),
+        HubPlatform.youtube);
     expect(hubInAppPlayable('https://space.bilibili.com/456'), isFalse);
     expect(
         hubInAppPlayable('https://www.bilibili.com/video/BV1abc'), isTrue);

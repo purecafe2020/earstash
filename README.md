@@ -4,7 +4,7 @@
 
 Earstash is a **free, open-source (MIT)** aggregation platform for
 listening: curated domestic + overseas podcast RSS, your own account
-sync (YouTube / Bilibili / Xiaoyuzhou), link parsing, playlists you
+sync (Bilibili / Xiaoyuzhou), link parsing, playlists you
 build and share — screen-off, one queue, one progress.
 
 ## Download (v0.7.1)
@@ -20,10 +20,13 @@ build and share — screen-off, one queue, one progress.
   subscribe; any open RSS URL also subscribes by paste.
 - **Account sync (your own accounts)**: log in on the official pages
   inside the app — login state stays on your device, no cookie export.
-  - YouTube: subscriptions + playlists + liked videos sync in;
-    signed-in playback when guest parsing is blocked.
-  - Bilibili: QR login syncs favorite folders and followed creators.
-  - Xiaoyuzhou: QR login syncs subscribed podcasts.
+  - Bilibili: SMS/password login syncs favorite folders and
+    followed creators.
+  - Xiaoyuzhou: phone-code login syncs subscribed podcasts.
+  - YouTube has no account login/sync: Google blocks sign-in
+    inside embedded WebViews, so YouTube stays guest-only
+    (public search, public-link parsing, collect) and a
+    bot-checked guest parse fails honestly. No cookie import.
   - One card per platform in Settings, plus "Sync all".
   Platforms that cannot sync compliantly are not shown as entries;
   public search and link collect/jump remain where available.

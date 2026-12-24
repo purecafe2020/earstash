@@ -8,9 +8,9 @@ void main() {
   group('account sync one-row cards', () {
     test('recordSync stores summary + time per platform', () {
       final s = Store();
-      s.recordSync('youtube', '订阅 +3/10');
-      expect(s.lastSyncSummary['youtube'], '订阅 +3/10');
-      expect(s.lastSyncMs['youtube'], greaterThan(0));
+      s.recordSync('xiaoyuzhou', '订阅播客 +3/10');
+      expect(s.lastSyncSummary['xiaoyuzhou'], '订阅播客 +3/10');
+      expect(s.lastSyncMs['xiaoyuzhou'], greaterThan(0));
       s.recordSync('bilibili', '收藏夹 +1/2');
       expect(s.lastSyncSummary.length, 2);
     });
@@ -21,6 +21,8 @@ void main() {
       expect(src, contains("'xyzLoginDone': xyzLoginDone"));
       expect(src, contains("'lastSyncSummary': lastSyncSummary"));
       expect(src, contains("'lastSyncMs': lastSyncMs"));
+      // YouTube login flag is gone (entry removed 2026-12-24).
+      expect(src, isNot(contains('ytLoginDone')));
     });
 
     test('settings: one card per platform + sync all, no paired rows',
@@ -33,6 +35,9 @@ void main() {
       expect(src, isNot(contains("title: Text(L.t('yt_sync_title'))")));
       expect(src, isNot(contains("title: Text(L.t('bili_sync_title'))")));
       expect(src, isNot(contains("title: Text(L.t('xyz_sync_title'))")));
+      // No YouTube sync card (Google blocks WebView sign-in).
+      expect(src, isNot(contains("id: 'youtube'")));
+      expect(src, isNot(contains('sync_yt_name')));
     });
 
     test('i18n keys exist in both languages', () {

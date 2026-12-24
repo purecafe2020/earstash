@@ -18,17 +18,6 @@ const webDesktopUa =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
     '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
-/// Android YouTube 登录页专用 Firefox UA：实测（2026-12-23
-/// 手机截图）桌面 Chrome UA 在 Android WebView 里仍被
-/// Google 判定为嵌入式浏览器（「此浏览器或应用可能不安全」
-/// 无法登录）。Firefox UA 是同类 App 绕过该拦截的已知
-/// 做法。只用于 Android 可见 YouTube 登录页；隐藏求值、
-/// B站/小宇宙登录与 Windows 仍用桌面 Chrome UA，Cookie
-/// 会话与 UA 无关、共用同一 WebView 会话。
-const webAndroidYtLoginUa =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) '
-    'Gecko/20100101 Firefox/140.0';
-
 /// 纯函数（可单测）：应用内 WebView 登录/求值支持的平台。
 bool webBridgeSupportedFor({
   required bool isWindows,
@@ -73,7 +62,7 @@ Future<String> evalOnWebPage(
 }
 
 /// 打开可见的官方登录页（Android 原生 Activity；Windows 由
-/// UI 层 Webview 控件承载，见 yt_login_page.dart）。用户在
+/// UI 层 Webview 控件承载，见 web_login_page.dart）。用户在
 /// 官方页面里用自己的账号登录，登录态只留在 WebView 会话里，
 /// 不回传任何 Cookie。返回 true 表示用户点「登录完成」关闭。
 Future<bool> openWebLoginPage(String url, String userAgent) async {

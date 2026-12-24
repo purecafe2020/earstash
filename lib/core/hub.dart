@@ -38,37 +38,32 @@ class HubPlatformInfo {
   final bool inAppPlay;
 }
 
-/// Only platforms that can really sync an account or play
-/// in-app keep a card/entry (2026-12-22 定调：能做的全做，
-/// 不能做的先不出现，留着的都必须有用). Spotify needs a
-/// registered OAuth client id that cannot be bundled, and
-/// Apple/喜马拉雅/云听/央视频/抖音精选/番茄畅听 have no
-/// account-sync route — their cards are gone; public search
-/// and link collect/jump for them still work via the search
-/// box and aggregate sources, which are directly usable.
+/// Only platforms that can really sync an account keep an
+/// entry (2026-12-22 定调：能做的全做，不能做的先不出现，
+/// 留着的都必须有用). Spotify needs a registered OAuth
+/// client id that cannot be bundled, and Apple/喜马拉雅/
+/// 云听/央视频/抖音精选/番茄畅听 have no account-sync
+/// route — their cards are gone; public search and link
+/// collect/jump for them still work via the search box and
+/// aggregate sources, which are directly usable. YouTube
+/// joined them 2026-12-24: Google blocks sign-in inside
+/// embedded WebViews, so its login/sync entry was removed;
+/// guest search, public-link parsing and collect stay.
 const hubPlatforms = <HubPlatformInfo>[
   HubPlatformInfo(
     HubPlatform.bilibili,
     '哔哩哔哩 B站',
-    '扫码登录同步收藏夹与关注UP，公开视频熄屏听',
-    'QR login syncs favorites & followings; public videos listen screen-off',
+    '短信/密码登录同步收藏夹与关注UP，公开视频熄屏听',
+    'SMS/password login syncs favorites & followings; public videos listen screen-off',
     'https://www.bilibili.com/',
     true,
   ),
   HubPlatformInfo(
     HubPlatform.xiaoyuzhou,
     '小宇宙',
-    '扫码登录同步订阅播客，公开单集原生播放',
-    'QR login syncs subscribed podcasts; public episodes play in-app',
+    '手机号验证码登录同步订阅播客，公开单集原生播放',
+    'Phone-code login syncs subscribed podcasts; public episodes play in-app',
     'https://www.xiaoyuzhoufm.com/',
-    true,
-  ),
-  HubPlatformInfo(
-    HubPlatform.youtube,
-    'YouTube',
-    '登录同步订阅/播放列表/喜欢，公开链接熄屏听',
-    'Login syncs subscriptions/playlists/liked; public links listen screen-off',
-    'https://www.youtube.com/',
     true,
   ),
 ];
@@ -213,6 +208,7 @@ String hubPlatformDisplayName(HubPlatform platform) {
     if (info.platform == platform) return info.name;
   }
   return switch (platform) {
+    HubPlatform.youtube => 'YouTube',
     HubPlatform.spotify => 'Spotify',
     HubPlatform.apple => 'Apple Podcast',
     HubPlatform.ximalaya => '喜马拉雅',

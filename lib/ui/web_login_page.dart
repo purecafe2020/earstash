@@ -7,10 +7,10 @@ import 'package:webview_windows/webview_windows.dart';
 import '../core/i18n.dart';
 import '../core/web_bridge.dart';
 
-/// 通用官方账号登录页（B站扫码 / 小宇宙扫码）：用户在官方
-/// 页面用自己的账号登录，登录态只留在这台设备的 WebView
-/// 会话里，App 不读取、不导出 Cookie/token。返回 true 表示
-/// 用户确认登录完成。镜像 yt_login_page.dart 的契约。
+/// 通用官方账号登录页（B站短信/密码 / 小宇宙手机号验证码）：
+/// 用户在官方页面用自己的账号登录，登录态只留在这台设备的
+/// WebView 会话里，App 不读取、不导出 Cookie/token。返回
+/// true 表示用户确认登录完成。
 class WebLoginPage extends StatefulWidget {
   const WebLoginPage({
     super.key,
@@ -32,7 +32,7 @@ class WebLoginPage extends StatefulWidget {
   }) async {
     if (!webBridgeSupported) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(L.t('yt_login_unsupported'))));
+          .showSnackBar(SnackBar(content: Text(L.t('login_unsupported'))));
       return false;
     }
     final go = await showDialog<bool>(
@@ -47,7 +47,7 @@ class WebLoginPage extends StatefulWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(L.t('yt_login_go')),
+            child: Text(L.t('login_go')),
           ),
         ],
       ),
@@ -69,8 +69,8 @@ class WebLoginPage extends StatefulWidget {
           SnackBar(
             content: Text(
               e.code == 'WEBVIEW2_MISSING'
-                  ? L.t('yt_login_webview2_missing')
-                  : '${L.t('yt_login_failed')}${e.message ?? e.code}',
+                  ? L.t('login_webview2_missing')
+                  : '${L.t('login_failed')}${e.message ?? e.code}',
             ),
           ),
         );
@@ -99,7 +99,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
       final version = await WebviewController.getWebViewVersion();
       if (version == null) {
         if (mounted) {
-          setState(() => _error = L.t('yt_login_webview2_missing'));
+          setState(() => _error = L.t('login_webview2_missing'));
         }
         return;
       }
@@ -109,7 +109,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
       if (mounted) setState(() => _ready = true);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '${L.t('yt_login_failed')}$e');
+        setState(() => _error = '${L.t('login_failed')}$e');
       }
     }
   }
@@ -128,7 +128,7 @@ class _WebLoginPageState extends State<WebLoginPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(L.t('yt_login_done_btn')),
+            child: Text(L.t('login_done_btn')),
           ),
         ],
       ),

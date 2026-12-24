@@ -18,10 +18,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 可见的官方登录页（YouTube 自己的账号登录用），镜像
- * ScreenBridge WebLoginActivity（无 Cookie 导出分支）。
+ * 可见的官方登录页（B站短信/密码、小宇宙验证码登录用），
+ * 镜像 ScreenBridge WebLoginActivity（无 Cookie 导出分支）。
  *
- * 用户在这里用自己的账号登录 YouTube 官方页面；登录态只
+ * 用户在这里用自己的账号登录官方页面；登录态只
  * 留在 WebView 默认 Cookie 会话里（与隐藏解析桥共用同一
  * 会话），App 不读取、不导出 Cookie。点「登录完成」关闭
  * 并回传结果；按返回键视为取消。
@@ -33,7 +33,7 @@ class WebLoginActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = intent.getStringExtra(EXTRA_URL) ?: "https://www.youtube.com/"
+        val url = intent.getStringExtra(EXTRA_URL) ?: "about:blank"
         val userAgent = intent.getStringExtra(EXTRA_UA)
 
         val root = LinearLayout(this).apply {
@@ -50,8 +50,6 @@ class WebLoginActivity : Activity() {
         }
         val hint = TextView(this).apply {
             text = when {
-                    url.contains("youtube.com") ->
-                        "在 YouTube 官方页面登录后，点右侧「登录完成」"
                     url.contains("bilibili.com") ||
                         url.contains("xiaoyuzhoufm.com") ->
                         "短信/验证码或密码登录（扫码需另一台设备）后，点右侧「登录完成」"
@@ -83,12 +81,12 @@ class WebLoginActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.javaScriptCanOpenWindowsAutomatically = true
-            // 登录流程常 window.open 弹窗（Google/B站/小宇宙）；
+            // 登录流程常 window.open 弹窗（B站/小宇宙）；
             // 不开多窗口支持时弹窗被静默丢弃，登录卡死。
             settings.setSupportMultipleWindows(true)
-            // Google 登录跨 accounts.google.com/youtube.com
-            // 域写 Cookie，必须放行第三方 Cookie，否则登录态
-            // 落不了盘、隐藏解析桥带不上会话。
+            // 登录常跨子域写 Cookie（如 B站 passport），
+            // 必须放行第三方 Cookie，否则登录态落不了盘、
+            // 隐藏求值桥带不上会话。
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance()
                 .setAcceptThirdPartyCookies(this, true)

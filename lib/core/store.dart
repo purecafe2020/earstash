@@ -9,7 +9,6 @@ import 'package:path_provider/path_provider.dart';
 import 'aggregate.dart';
 import 'ai.dart';
 import 'hub.dart';
-import 'link_resolver.dart';
 import 'models.dart';
 import 'subtitles.dart';
 
@@ -36,21 +35,11 @@ class Store extends ChangeNotifier {
   List<String> interests = [];
   bool interestsChosen = false;
   bool autoContinueFeatured = true; // queue end -> 精选 continue
-  // User logged in to YouTube with their OWN account in Settings.
-  // Only a local flag: the session stays in the device WebView,
-  // no cookie is read/exported/stored. Gates the resolver's
-  // own-login retry when guest parsing is bot-checked.
-  bool ytLoginDone = false;
-
-  void setYtLoginDone(bool v) {
-    ytLoginDone = v;
-    LinkResolver.ytLoginDone = v;
-    save();
-  }
-
-  // Own-account Bilibili / Xiaoyuzhou login flags, same contract
-  // as ytLoginDone: session stays in the device WebView, only a
-  // local flag is stored. Gates account sync in Settings.
+  // Own-account Bilibili / Xiaoyuzhou login flags: the session
+  // stays in the device WebView, only a local flag is stored.
+  // Gates account sync in Settings. (YouTube login was removed:
+  // Google blocks embedded-WebView sign-in; its old login-flag
+  // key in a previous store file is ignored and dropped on save.)
   bool biliLoginDone = false;
   bool xyzLoginDone = false;
 
@@ -64,7 +53,7 @@ class Store extends ChangeNotifier {
     save();
   }
 
-  // Last account-sync outcome per platform ('youtube'/'bilibili'/
+  // Last account-sync outcome per platform ('bilibili'/
   // 'xiaoyuzhou'): summary text + epoch ms, shown on the one-row
   // sync cards in Settings so state survives restarts.
   Map<String, String> lastSyncSummary = {};
@@ -205,10 +194,8 @@ class Store extends ChangeNotifier {
         interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
         interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
-        ytLoginDone = (j['ytLoginDone'] as bool?) ?? false;
         biliLoginDone = (j['biliLoginDone'] as bool?) ?? false;
         xyzLoginDone = (j['xyzLoginDone'] as bool?) ?? false;
-        LinkResolver.ytLoginDone = ytLoginDone;
         if (j['lastSyncSummary'] is Map) {
           lastSyncSummary = (j['lastSyncSummary'] as Map)
               .map((k, v) => MapEntry(k.toString(), v.toString()));
@@ -217,6 +204,10 @@ class Store extends ChangeNotifier {
           lastSyncMs = (j['lastSyncMs'] as Map).map(
               (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0));
         }
+        // YouTube account sync was removed; drop its orphan
+        // last-sync record from older store files.
+        lastSyncSummary.remove('youtube');
+        lastSyncMs.remove('youtube');
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -355,7 +346,6 @@ class Store extends ChangeNotifier {
       'interests': interests,
       'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
-      'ytLoginDone': ytLoginDone,
       'biliLoginDone': biliLoginDone,
       'xyzLoginDone': xyzLoginDone,
       'lastSyncSummary': lastSyncSummary,

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Removed YouTube account login & sync**: Google blocks
+  sign-in inside embedded WebViews ("this browser or app may
+  not be secure") — verified on device, including with a
+  Firefox user agent — so the YouTube login entry, its
+  subscriptions/playlists/liked sync, the login flag and the
+  signed-in parsing retry are gone rather than left as dead
+  entries. No cookie import was added. YouTube guest search,
+  public-link parsing and collect/jump are unchanged; a
+  bot-checked guest parse now says so honestly instead of
+  pointing at a login that cannot work. Bilibili (SMS/password)
+  and Xiaoyuzhou (phone code) login + sync are unchanged, as
+  are other platforms' public search and collect/jump.
+  Previously synced YouTube subscriptions/playlists stay in
+  your library; the old login flag is ignored and dropped.
+
 ## 0.7.2 — login & signing fix (2026-12-23)
 
 - **Login fixes**: YouTube phone login uses a shared Firefox

@@ -19,7 +19,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        // YouTube own-account login + in-page eval (earstash/web).
+        // Bilibili/Xiaoyuzhou own-account login + in-page eval (earstash/web).
         // Session stays in the WebView; no cookie export.
         val bridge = WebBridge(this)
         webBridge = bridge

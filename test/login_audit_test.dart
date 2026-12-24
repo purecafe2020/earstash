@@ -5,7 +5,7 @@ import 'package:earstash/core/i18n.dart';
 import 'package:earstash/core/models.dart';
 import 'package:earstash/core/store.dart';
 import 'package:earstash/core/sync.dart';
-import 'package:earstash/core/yt_sync.dart';
+import 'package:earstash/core/web_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String read(String p) => File(p).readAsStringSync();
@@ -51,25 +51,37 @@ void main() {
       expect(bridge, contains('shouldOverrideUrlLoading'));
     });
 
-    test('expired own-login guidance in resolver', () {
+    test('youtube login removed, guest bot-check is honest', () {
+      // Google blocks embedded-WebView sign-in (device-verified,
+      // Firefox UA included): no entry, flag or auth retry, and
+      // the guest error must not point at a removed login.
+      expect(File('lib/ui/yt_login_page.dart').existsSync(), isFalse);
+      expect(File('lib/core/yt_sync.dart').existsSync(), isFalse);
+      final resolver = read('lib/core/link_resolver.dart');
+      expect(resolver, contains('游客解析被机器人检查拦截'));
+      expect(resolver, isNot(contains('登录自己的 YouTube')));
+      expect(resolver, isNot(contains('ytLoginDone')));
+      final home = read('lib/ui/home.dart');
+      expect(home, isNot(contains('YtLoginPage')));
+      expect(home, isNot(contains('syncYouTube')));
+      expect(read('lib/core/i18n.dart'), isNot(contains('yt_login_')));
+    });
+
+    test('webBridgeSupportedFor: windows/android only', () {
+      expect(webBridgeSupportedFor(isWindows: true, isAndroid: false), isTrue);
+      expect(webBridgeSupportedFor(isWindows: false, isAndroid: true), isTrue);
       expect(
-        read('lib/core/link_resolver.dart'),
-        contains('登录态可能已失效，请在设置里重新登录'),
+        webBridgeSupportedFor(isWindows: false, isAndroid: false),
+        isFalse,
       );
     });
   });
 
   group('sync truncation is reported, not silent', () {
-    test('bili/xyz/yt JS carry truncation notes', () {
+    test('bili/xyz JS carry truncation notes', () {
       expect(biliSyncJs(), contains('truncated'));
       expect(biliSyncJs(), contains('只同步前50个'));
       expect(xyzSyncJs(), contains('truncated:true'));
-      expect(ytSyncJs(), contains('truncated=true'));
-      final data = parseYtSync(
-        '{"channels":{"pages":[],"truncated":true},'
-        '"playlists":{"pages":[]},"liked":{"pages":[]}}',
-      );
-      expect(data.errors.keys, contains('channels-truncated'));
     });
   });
 

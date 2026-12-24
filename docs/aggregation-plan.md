@@ -45,6 +45,7 @@
 - [x] 抖音精选核实：聚合搜索 DuckDuckGo「抖音精选 jingxuan.douyin.com」+ host/path 过滤，收藏只认精选；搜的是抖音精选不是抖音，收藏+官方打开不解析。
 - [ ] RSSHub 仅用户自建可选源；单文件便携版实验性（写明杀软说明）。
 
-## YouTube 自己的账号登录（2026-12-21）
-- 游客 Innertube 解析被机器人检查拦截（LOGIN_REQUIRED）时，若用户已在设置里用**自己的账号**在 YouTube 官方页面（应用内 WebView）登录，解析在 WebView 会话内以其登录态重试（TVHTML5→MWEB→VISIONOS，页内 fetch credentials:'include' + SAPISIDHASH）。
-- 登录态只留在本机 WebView 会话；App 不读取、不导出、不存储、不记录 Cookie，只存本机标记 ytLoginDone，可在设置关闭。无第三方账号；付费/私密/年龄限制不绕过，如实报错。游客解析照常优先，未登录时错误附登录引导。
+## YouTube 账号登录已撤除（2026-12-24）
+- 2026-12-21 曾实现：游客解析被机器人检查拦截时，借用户在应用内 WebView 登录的 YouTube 会话重试，并同步订阅/播放列表/喜欢。
+- 手机实测 Google 以「此浏览器或应用可能不安全」拦截 WebView 内登录，Firefox UA 同样无效（网络已测通）；Cookie 导入太麻烦、不做。按「有用的留，没用的删」，YouTube 登录入口、账号同步、登录标记与登录态解析重试已全部撤除，不留死入口。
+- 保留：YouTube 游客搜索、公开链接解析、收藏/官方打开；游客解析被机器人检查拦截时如实报错，不再引导登录。B站短信/密码、小宇宙验证码登录与同步不变。

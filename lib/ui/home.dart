@@ -25,7 +25,6 @@ import '../core/rss.dart';
 import '../core/sub_updates.dart';
 import '../core/sync.dart';
 import '../core/account_sync.dart';
-import '../core/yt_sync.dart';
 import '../main.dart';
 import 'cache_actions.dart';
 import 'catalog_page.dart';
@@ -36,7 +35,6 @@ import 'player_page.dart';
 import 'search_page.dart';
 import 'search_source_dropdown.dart';
 import 'web_login_page.dart';
-import 'yt_login_page.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -2113,16 +2111,6 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
 
   List<_SyncPlatform> get _platforms => [
         _SyncPlatform(
-          id: 'youtube',
-          icon: Icons.play_circle_outline,
-          nameKey: 'sync_yt_name',
-          descKey: 'sync_yt_desc',
-          loggedIn: () => store.ytLoginDone,
-          login: _loginYouTube,
-          run: () async => (await syncYouTube(store)).summary(),
-          logout: () => store.setYtLoginDone(false),
-        ),
-        _SyncPlatform(
           id: 'bilibili',
           icon: Icons.tv_outlined,
           nameKey: 'sync_bili_name',
@@ -2177,7 +2165,7 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
       if (report && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content:
-              Text('${L.t(p.nameKey)} ${L.t('yt_sync_done')}$summary'),
+              Text('${L.t(p.nameKey)} ${L.t('account_sync_done')}$summary'),
           duration: const Duration(seconds: 8),
         ));
       }
@@ -2193,7 +2181,7 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(expired
               ? '${L.t(p.nameKey)} ${L.t('sync_session_expired')}'
-              : '${L.t(p.nameKey)} ${L.t('yt_sync_failed')}$e'),
+              : '${L.t(p.nameKey)} ${L.t('account_sync_failed')}$e'),
           duration: const Duration(seconds: 8),
         ));
       }
@@ -2216,11 +2204,11 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
     final parts = <String>[];
     for (final p in ready) {
       final s = await _syncOne(p, report: false);
-      parts.add('${L.t(p.nameKey)}: ${s ?? L.t('yt_sync_failed')}');
+      parts.add('${L.t(p.nameKey)}: ${s ?? L.t('account_sync_failed')}');
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${L.t('yt_sync_done')}${parts.join('；')}'),
+      content: Text('${L.t('account_sync_done')}${parts.join('；')}'),
       duration: const Duration(seconds: 10),
     ));
   }
@@ -2251,15 +2239,6 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
       p.logout();
     }
     if (mounted) setState(() {});
-  }
-
-  Future<bool> _loginYouTube(BuildContext context) async {
-    final ok = await YtLoginPage.show(context);
-    if (!ok || !context.mounted) return false;
-    store.setYtLoginDone(true);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(L.t('yt_login_saved'))));
-    return true;
   }
 
   Future<bool> _loginBilibili(BuildContext context) async {

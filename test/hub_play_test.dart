@@ -46,7 +46,6 @@ void main() {
     expect(hubPlatforms.map((e) => e.name), [
       '哔哩哔哩 B站',
       '小宇宙',
-      'YouTube',
     ]);
     expect(
       classifyHubUrl('https://open.spotify.com/episode/x'),
