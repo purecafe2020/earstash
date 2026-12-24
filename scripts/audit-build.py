@@ -309,6 +309,29 @@ check("youtube: no login/sync entry, flag or auth retry in lib/",
                "sync_yt_name", "yt_login_title"])
       and "syncBilibili" in read("lib/core/account_sync.dart")
       and "syncXiaoyuzhou" in read("lib/core/account_sync.dart"))
+# 15b. No manual proxy (2026-12-25): verified Earstash never had
+# an in-app manual-proxy setting, store field or parse/playback
+# route through one — search/parse/playback use the system /
+# user's own network as-is (open-and-use on a suitable network).
+# No such surface may creep in. The loopback HeaderProxy is NOT
+# a manual proxy: it only supplies signed-CDN headers the
+# Windows player drops and paces the pull; it must stay.
+kotlin_src = "\n".join(
+    f.read_text(encoding="utf-8")
+    for f in sorted((ROOT / "android/app/src/main/kotlin").rglob("*.kt")))
+check("network: no manual proxy config in lib/ or android/",
+      all(k not in lib_src and k not in kotlin_src for k in
+          ["findProxy", "HttpOverrides", "proxyHost", "proxyPort",
+           "manualProxy", "httpProxy", "httpsProxy", "socksProxy",
+           "proxyUrl", "proxy_url", "proxy_settings",
+           "手动代理", "代理设置", "HTTP_PROXY", "HTTPS_PROXY",
+           "ALL_PROXY", "ProxySelector", "setProxyOverride",
+           "ProxyInfo"]))
+check("network: loopback header proxy + pacer retained",
+      "class HeaderProxy" in read("lib/core/header_proxy.dart")
+      and "InternetAddress.loopbackIPv4" in read("lib/core/header_proxy.dart")
+      and "headerProxy.wrap" in player_dart
+      and (ROOT / "lib/core/pacer.dart").exists())
 workflow = read(".github/workflows/release.yml")
 check("ci: android transient retry once + gradle cause annotations",
       "transient network failure suspected; retrying once" in workflow
