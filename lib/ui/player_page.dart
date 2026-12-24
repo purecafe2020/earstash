@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/ai.dart';
+import '../core/translate.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/player.dart' show formatCountdown, parseSleepMinutes;
@@ -43,7 +43,7 @@ class _PlayerPageState extends State<PlayerPage> {
       setState(() => _lines = cached);
       return;
     }
-    if (t.transcriptUrl == null) return; // honest empty state + AI button
+    if (t.transcriptUrl == null) return; // honest empty state
     setState(() => _subsBusy = true);
     try {
       final lines = await Subtitles.fetch(t.transcriptUrl!, t.transcriptType);
@@ -58,37 +58,17 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
-  Future<void> _aiTranscribe(Track t) async {
-    if (!store.ai.configured) {
-      _snack(L.t('ai_not_configured'));
-      return;
-    }
-    setState(() {
-      _subsBusy = true;
-      _subsError = null;
-    });
-    try {
-      final lines = await Ai.transcribe(store.ai, t.uri);
-      if (!mounted) return;
-      store.cacheSubtitles(t.id, lines);
-      await store.save();
-      setState(() => _lines = lines);
-    } catch (e) {
-      if (mounted) setState(() => _subsError = '$e');
-    } finally {
-      if (mounted) setState(() => _subsBusy = false);
-    }
-  }
-
-  Future<void> _aiTranslate(Track t) async {
-    if (!store.ai.configured) _snack(L.t('ai_free_translate'));
+  /// Zero-config translation into the UI language (free
+  /// endpoint, no key): tap and it works, quota errors honest.
+  Future<void> _translate(Track t) async {
     if (_lines.isEmpty) return;
     setState(() {
       _subsBusy = true;
       _subsError = null;
     });
     try {
-      await Ai.translate(store.ai, _lines,
+      await FreeTranslate.translate(_lines,
+          targetLang: L.lang,
           onProgress: (done, total) {
         if (mounted) setState(() {});
       });
@@ -331,18 +311,15 @@ class _PlayerPageState extends State<PlayerPage> {
         child: Icon(Icons.headphones, size: size / 3),
       );
 
-  // Lyric-style AI subtitles (prototype): badge + bilingual/original/
-  // translation segmented toggle, current line enlarged, tap to seek.
+  // Lyric-style subtitles: bilingual/original/translation
+  // segmented toggle, current line enlarged, tap to seek.
+  // Lines come from the feed's own transcript (or a cache from
+  // an older version); translation is the free zero-config one.
   Widget _subsToolbar(Track t) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          Chip(
-            avatar: const Icon(Icons.auto_awesome, size: 14),
-            label: Text(L.t('ai_subs_badge')),
-            visualDensity: VisualDensity.compact,
-          ),
           const Spacer(),
           SegmentedButton<int>(
             style: const ButtonStyle(
@@ -360,18 +337,12 @@ class _PlayerPageState extends State<PlayerPage> {
               await store.save();
             },
           ),
-          if (_lines.isEmpty)
-            IconButton(
-              icon: const Icon(Icons.auto_awesome_outlined),
-              tooltip: L.t('ai_transcribe'),
-              onPressed: _subsBusy ? null : () => _aiTranscribe(t),
-            ),
           if (_lines.isNotEmpty &&
               _lines.any((l) => l.translation == null))
             IconButton(
               icon: const Icon(Icons.translate_outlined),
-              tooltip: L.t('ai_translate'),
-              onPressed: _subsBusy ? null : () => _aiTranslate(t),
+              tooltip: L.t('translate_subs'),
+              onPressed: _subsBusy ? null : () => _translate(t),
             ),
         ],
       ),
@@ -396,17 +367,7 @@ class _PlayerPageState extends State<PlayerPage> {
       ));
     }
     if (_lines.isEmpty) {
-      return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(L.t('no_transcript')),
-          const SizedBox(height: 12),
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-            label: Text(L.t('ai_transcribe')),
-            onPressed: _subsBusy ? null : () => _aiTranscribe(t),
-          ),
-        ]),
-      );
+      return Center(child: Text(L.t('no_transcript')));
     }
     final active = Subtitles.activeIndex(_lines, pos);
     if (active != _lastActive && active >= 0) {

@@ -35,8 +35,8 @@ A: 先看数据，
     expect(lines.length, 4);
     expect(lines.map((l) => l.speaker).join(), 'ABAB');
     expect(lines[2].text, contains('续句'));
-    expect(Dialogue.serialize(lines), contains('B: 明白了'));
-    expect(Dialogue.isDialogue(Dialogue.serialize(lines)), isTrue);
+    // Legacy books only: generation removed, playback parse stays.
+    expect(lines.last.text, contains('明白了'));
     expect(Dialogue.parseScript('A: 只有一个人。\nA: 还是我。'), isEmpty);
     expect(Dialogue.parseScript('普通文本没有对话。'), isEmpty);
   });

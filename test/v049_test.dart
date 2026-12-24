@@ -33,14 +33,14 @@ void main() {
           durationSec: 3600,
           updated: DateTime(2026, 12, 18, 9)),
     };
-    s.ai.apiKey = 'secret-must-not-sync';
     return s;
   }
 
-  test('sync code roundtrip merges, progress newest wins, no AI key', () {
+  test('sync code roundtrip merges, progress newest wins, no credentials', () {
     final code = SyncBundle.encode(phone());
     expect(code.startsWith('EAR1.'), isTrue);
-    expect(code.contains('secret'), isFalse);
+    expect(SyncBundle.exportJson(phone()).keys,
+        isNot(contains(anyOf('ai', 'interests', 'interestsChosen'))));
     final pc = Store();
     pc.progress = {
       't1': Progress(

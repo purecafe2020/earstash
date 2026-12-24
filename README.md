@@ -41,6 +41,9 @@ build and share — screen-off, one queue, one progress.
   (push-export to OBS/ffmpeg; no built-in RTMP).
 - **Local files & text → audiobook**: import audio files/folders, or
   paste text / import .txt with auto chapter split and system TTS.
+- **Subtitles**: feed-provided transcripts show lyric-style with
+  tap-to-seek; one tap translates them free (no account, no API
+  key, nothing to configure — daily free quota applies).
 - **Player**: queue with auto-continue, 0.75–3x speed, sleep timer,
   notification/lock-screen controls, background/screen-off playback,
   reconnect + resume + cache-while-playing with paced pulling,
@@ -59,9 +62,9 @@ third-party parser services. Content responsibility is the user's.
 
 ## Pricing
 
-Free. Everything, with no paywall and no Earstash account. The only
-costs that can occur are your own (e.g. bring-your-own-key AI
-transcription/translation billed by your provider).
+Free. Everything, with no paywall, no Earstash account, and
+nothing to configure: no server, token or API key is ever asked
+for in Settings.
 
 ## Tech
 

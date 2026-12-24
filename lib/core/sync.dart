@@ -9,10 +9,10 @@ import 'store.dart';
 /// No-account sync MVP: a portable "sync code" (gzip+base64url JSON)
 /// the user copies between phone and PC (chat/file/clipboard).
 /// Contains subscriptions (metadata only, episodes re-fetched),
-/// playlists, hub collections, progress, recent, interests.
-/// Deliberately excludes: AI API key, local file paths, text books.
+/// playlists, hub collections, progress, recent.
+/// Deliberately excludes: credentials, local file paths, text books.
 /// Import MERGES (union; progress newest-wins) so neither side
-/// loses data. Optional cloud design: docs/sync-plan.md.
+/// loses data. No server, no account: docs/sync-plan.md.
 class SyncBundle {
   static const prefix = 'EAR1.';
 
@@ -35,8 +35,6 @@ class SyncBundle {
         'collections': s.collections.map((e) => e.toJson()).toList(),
         'progress': s.progress.map((k, v) => MapEntry(k, v.toJson())),
         'recent': s.recent.map((e) => e.toJson()).toList(),
-        'interests': s.interests,
-        'interestsChosen': s.interestsChosen,
         'themeMode': s.themeMode,
         'largeScreenMode': s.largeScreenMode,
         'language': s.language,
@@ -148,10 +146,8 @@ class SyncBundle {
       j['overseasSearchSource'] as String?,
       RegionMode.overseas,
     );
-    if (!s.interestsChosen && j['interestsChosen'] == true) {
-      s.interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
-      s.interestsChosen = true;
-    }
+    // Older codes may carry removed keys (interests etc.):
+    // unknown keys are ignored, never applied.
     return {'subscriptions': subs, 'playlists': lists, 'collections': cols, 'progress': prog};
   }
 }

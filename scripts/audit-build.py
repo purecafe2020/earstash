@@ -195,13 +195,14 @@ check("theme: unified CJK font stack",
       "fontFamilyFallback" in read("lib/core/theme.dart")
       and "Microsoft YaHei UI" in read("lib/core/theme.dart"))
 player_page = read("lib/ui/player_page.dart")
-check("player: lyric AI subtitles (badge/segmented/tap-seek)",
-      "ai_subs_badge" in player_page and "SegmentedButton" in player_page
-      and "ensureVisible" in player_page)
-check("dialogue: BYO script gen + dual-voice TTS + fallback",
-      "generateDialogue" in read("lib/core/ai.dart")
+check("player: lyric subtitles (segmented/tap-seek, no AI badge)",
+      "SegmentedButton" in player_page
+      and "ensureVisible" in player_page
+      and "ai_subs_badge" not in player_page)
+check("dialogue: legacy-book dual-voice playback only, no generation",
+      "parseScript" in read("lib/core/dialogue.dart")
       and "_applyVoice" in read("lib/core/player.dart")
-      and "dialogue_no_key" in read("lib/ui/pages.dart"))
+      and "generateDialogue" not in lib_src)
 
 # 11. Compact recommendation rows (2026-12-16 screenshot): big
 #     grid cards/logos felt wrong on Windows; rows with ~52px
@@ -345,6 +346,32 @@ check("backup: allowBackup + rules keep store, exclude webview",
           "android/app/src/main/res/xml/backup_rules.xml")
       and "app_flutter/earstash.json" in read(
           "android/app/src/main/res/xml/data_extraction_rules.xml"))
+# 15. Settings slimming (2026-12-25): no server/token/API-key
+# setup may creep back (BYO-key AI settings/transcription/
+# dialogue generation, planned your-key voice, RSSHub self-host
+# plan). Zero-config parts stay: feed transcripts, free
+# translation, system-TTS audiobooks, legacy dialogue playback.
+check("slim: no BYO-key AI surface in lib/",
+      not (ROOT / "lib/core/ai.dart").exists()
+      and all(k not in lib_src for k in
+              ["AiConfig", "apiKey", "_AiSettings", "aiProviderPresets",
+               "generateDialogue", "'ai_settings'", "'ai_endpoint'",
+               "'byo_voice'", "'dialogue_generate'", "RSSHub"]))
+check("slim: zero-config translation replaces keyed AI",
+      "api.mymemory.translated.net" in read("lib/core/translate.dart")
+      and "FreeTranslate.translate" in player_page)
+check("slim: settings keeps core (sync/opml/cache/update/about)",
+      all(k in home for k in
+          ["_AccountSyncSection", "'opml_import'", "_SyncSettings",
+           "_CacheFolderSettings", "'check_update'", "'about'"]))
+check("slim: docs carry no self-host/key setup plan",
+      "RSSHub" not in read("docs/aggregation-plan.md")
+      and "WebDAV" not in read("docs/sync-plan.md")
+      and "bring-your-own-key" not in read("README.md"))
+check("slim: store drops orphan ai/interests keys",
+      "'ai':" not in read("lib/core/store.dart")
+      and "'interests'" not in read("lib/core/store.dart")
+      and "'interests'" not in read("lib/core/sync.dart"))
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

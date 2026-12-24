@@ -7,7 +7,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'aggregate.dart';
-import 'ai.dart';
 import 'hub.dart';
 import 'models.dart';
 import 'subtitles.dart';
@@ -26,14 +25,13 @@ class Store extends ChangeNotifier {
   String largeScreenMode = 'auto'; // auto|on|off (TV/car)
   String language = 'zh';
   double speed = 1.0;
-  AiConfig ai = AiConfig();
   bool bilingualSubtitles = true;
   int lastUpdateCheckMs = 0;
-  // Legacy declared preferences: kept only so old store/sync data
-  // round-trips. Home now derives taste from actual listening
-  // (最近在听); nothing reads these for UI or picks any more.
-  List<String> interests = [];
-  bool interestsChosen = false;
+  // Removed settings (BYO-key AI config, declared interests,
+  // YouTube login flag) are simply not read on load, so their
+  // orphan keys in an old store file are dropped on next save.
+  // Subscriptions / playlists / collections / books are never
+  // touched by that cleanup.
   bool autoContinueFeatured = true; // queue end -> 精选 continue
   // Own-account Bilibili / Xiaoyuzhou login flags: the session
   // stays in the device WebView, only a local flag is stored.
@@ -186,13 +184,8 @@ class Store extends ChangeNotifier {
         largeScreenMode = (j['largeScreenMode'] as String?) ?? 'auto';
         language = (j['language'] as String?) ?? 'zh';
         speed = (j['speed'] as num?)?.toDouble() ?? 1.0;
-        if (j['ai'] is Map) {
-          ai = AiConfig.fromJson(Map<String, dynamic>.from(j['ai'] as Map));
-        }
         bilingualSubtitles = (j['bilingualSubtitles'] as bool?) ?? true;
         lastUpdateCheckMs = (j['lastUpdateCheckMs'] as num?)?.toInt() ?? 0;
-        interests = ((j['interests'] as List?) ?? []).map((e) => '$e').toList();
-        interestsChosen = (j['interestsChosen'] as bool?) ?? false;
         autoContinueFeatured = (j['autoContinueFeatured'] as bool?) ?? true;
         biliLoginDone = (j['biliLoginDone'] as bool?) ?? false;
         xyzLoginDone = (j['xyzLoginDone'] as bool?) ?? false;
@@ -340,11 +333,8 @@ class Store extends ChangeNotifier {
       'largeScreenMode': largeScreenMode,
       'language': language,
       'speed': speed,
-      'ai': ai.toJson(),
       'bilingualSubtitles': bilingualSubtitles,
       'lastUpdateCheckMs': lastUpdateCheckMs,
-      'interests': interests,
-      'interestsChosen': interestsChosen,
       'autoContinueFeatured': autoContinueFeatured,
       'biliLoginDone': biliLoginDone,
       'xyzLoginDone': xyzLoginDone,

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Settings slimmed — nothing to configure**: the
+  bring-your-own-key AI section is gone (endpoint / API key /
+  model fields, free-provider presets, sign-up links), along
+  with AI transcription, keyed chat translation, two-host
+  dialogue generation and the planned "your-key voice" entry.
+  Registering for a key and pasting endpoint + model names is
+  setup burden the app should not pass to users, and none of it
+  is the core (screen-off listening, aggregation, Bilibili /
+  Xiaoyuzhou sync). What stays needs no setup: feed-provided
+  transcripts with tap-to-seek, one-tap free subtitle
+  translation (daily quota, honest error when exhausted),
+  text → audiobook with the system voice, and dual-voice
+  playback of dialogue books created by older versions.
+  Subscriptions, playlists, collections and books are
+  untouched; the old AI/interests keys in the store file are
+  dropped on save. The RSSHub self-host idea and the
+  cloud/WebDAV sync plan were also removed from the docs —
+  sync stays the zero-account sync code.
+
 - **Removed YouTube account login & sync**: Google blocks
   sign-in inside embedded WebViews ("this browser or app may
   not be secure") — verified on device, including with a

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:earstash/core/ai.dart';
+import 'package:earstash/core/translate.dart';
 import 'package:earstash/core/hub.dart';
 import 'package:earstash/core/link_resolver.dart';
 import 'package:earstash/core/i18n.dart';
@@ -12,7 +12,7 @@ import 'package:earstash/core/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Batch: home language switch keys, queue-end -> featured
-/// continuation, free-AI provider presets, hub 云听/央视频,
+/// continuation, free subtitle translation, hub 云听/央视频,
 /// HK/TW catalog expansion.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -96,22 +96,9 @@ void main() {
     expect(r0.map((e) => e.feedUrl).toSet().length, 8);
     expect(r1.first.feedUrl, isNot(r0.first.feedUrl));
   });
-  test('free provider presets fill endpoint/models, keep key', () {
-    final cfg = AiConfig(apiKey: 'user-key');
-    aiProviderPresets.first.applyTo(cfg);
-    expect(cfg.endpoint, 'https://api.siliconflow.cn/v1');
-    expect(cfg.whisperModel, contains('SenseVoice'));
-    expect(cfg.apiKey, 'user-key');
-    expect(aiProviderPresets.length, greaterThanOrEqualTo(4));
-    for (final p in aiProviderPresets) {
-      expect(p.endpoint, startsWith('https://'));
-      expect(p.signupUrl, startsWith('https://'));
-    }
-  });
-
   test('MyMemory free translation parses + quota error honest', () async {
     final lines = [SubtitleLine(start: Duration.zero, end: Duration(seconds: 1), text: 'Hello')];
-    final n = await Ai.translateFree(lines,
+    final n = await FreeTranslate.translate(lines,
         targetLang: 'zh',
         fetcher: (uri) async => jsonEncode({
               'responseStatus': 200,
@@ -120,7 +107,7 @@ void main() {
     expect(n, 1);
     expect(lines.first.translation, '你好');
     expect(
-        () => Ai.translateFree(
+        () => FreeTranslate.translate(
             [SubtitleLine(start: Duration.zero, end: Duration(seconds: 1), text: 'Hello')],
             targetLang: 'zh',
             fetcher: (uri) async =>

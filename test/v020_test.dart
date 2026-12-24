@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:earstash/core/ai.dart';
 import 'package:earstash/core/models.dart';
 import 'package:earstash/core/rss.dart';
 import 'package:earstash/core/subtitles.dart';
@@ -86,15 +85,4 @@ void main() {
     });
   });
 
-  group('AI helpers', () {
-    test('parseNumbered', () {
-      expect(Ai.parseNumbered('1. 你好\n2、世界\nnoise'),
-          {1: '你好', 2: '世界'});
-    });
-    test('config defaults not configured', () {
-      expect(AiConfig().configured, isFalse);
-      expect(AiConfig(apiKey: 'k').configured, isTrue);
-      expect(AiConfig(endpoint: 'https://x/v1/').base, 'https://x/v1');
-    });
-  });
 }

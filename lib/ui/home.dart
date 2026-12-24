@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/aggregate.dart';
-import '../core/ai.dart';
 import '../core/hub.dart';
 import '../core/offline_cache.dart';
 import '../core/i18n.dart';
@@ -1452,14 +1451,6 @@ class _SettingsTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.volunteer_activism_outlined),
-            title: Text(L.t('free_title')),
-            subtitle: Text(L.t('free_sub')),
-          ),
-        ),
-        const SizedBox(height: 16),
         _section(context, L.t('appearance')),
         SegmentedButton<String>(
           segments: [
@@ -1564,8 +1555,6 @@ class _SettingsTab extends StatelessWidget {
         ),
         const Divider(),
         const _SyncSettings(),
-        const Divider(),
-        const _AiSettings(),
         const Divider(),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1806,175 +1795,6 @@ class _CacheFolderSettingsState extends State<_CacheFolderSettings> {
               ),
           ],
         ),
-      ],
-    );
-  }
-}
-
-/// BYO-key AI subtitle settings. Key/endpoint stored locally only.
-class _AiSettings extends StatefulWidget {
-  const _AiSettings();
-  @override
-  State<_AiSettings> createState() => _AiSettingsState();
-}
-
-class _AiSettingsState extends State<_AiSettings> {
-  AiProviderPreset? _preset;
-  late final _endpoint = TextEditingController(text: store.ai.endpoint);
-  late final _key = TextEditingController(text: store.ai.apiKey);
-  late final _whisper = TextEditingController(text: store.ai.whisperModel);
-  late final _chat = TextEditingController(text: store.ai.chatModel);
-  bool _showKey = false;
-
-  @override
-  void dispose() {
-    _endpoint.dispose();
-    _key.dispose();
-    _whisper.dispose();
-    _chat.dispose();
-    super.dispose();
-  }
-
-  Widget _fieldLabel(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(text, style: Theme.of(context).textTheme.labelSmall),
-  );
-
-  Future<void> _save() async {
-    store.ai
-      ..endpoint = _endpoint.text.trim()
-      ..apiKey = _key.text.trim()
-      ..whisperModel = _whisper.text.trim()
-      ..chatModel = _chat.text.trim();
-    await store.save();
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(L.t('save'))));
-      setState(() {});
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.subtitles_outlined),
-          title: Text(L.t('ai_settings')),
-          subtitle: Text(
-            store.ai.configured ? store.ai.base : L.t('ai_not_configured'),
-          ),
-        ),
-        _fieldLabel(L.t('ai_free_presets')),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final preset in aiProviderPresets)
-              ActionChip(
-                label: Text(preset.name(L.isZh)),
-                onPressed: () => setState(() {
-                  preset.applyTo(store.ai);
-                  _endpoint.text = store.ai.endpoint;
-                  _whisper.text = store.ai.whisperModel;
-                  _chat.text = store.ai.chatModel;
-                  _preset = preset;
-                }),
-              ),
-          ],
-        ),
-        if (_preset != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            _preset!.note(L.isZh),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          TextButton.icon(
-            icon: const Icon(Icons.open_in_browser_outlined, size: 18),
-            label: Text(L.t('ai_get_key')),
-            onPressed: () => launchUrl(
-              Uri.parse(_preset!.signupUrl),
-              mode: LaunchMode.externalApplication,
-            ),
-          ),
-        ],
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            L.t('ai_free_note'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        _fieldLabel(L.t('ai_endpoint')),
-        TextField(controller: _endpoint, keyboardType: TextInputType.url),
-        const SizedBox(height: 12),
-        _fieldLabel(L.t('ai_key')),
-        TextField(
-          controller: _key,
-          obscureText: !_showKey,
-          decoration: InputDecoration(
-            suffixIcon: IconButton(
-              icon: Icon(_showKey ? Icons.visibility_off : Icons.visibility),
-              onPressed: () => setState(() => _showKey = !_showKey),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _fieldLabel(L.t('ai_whisper_model')),
-                  TextField(controller: _whisper),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _fieldLabel(L.t('ai_chat_model')),
-                  TextField(controller: _chat),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Text(L.t('ai_target_lang')),
-            const SizedBox(width: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'zh', label: Text('中文')),
-                ButtonSegment(value: 'en', label: Text('EN')),
-                ButtonSegment(value: 'ja', label: Text('日本語')),
-                ButtonSegment(value: 'ko', label: Text('한국어')),
-              ],
-              selected: {store.ai.targetLang},
-              onSelectionChanged: (s) async {
-                store.ai.targetLang = s.first;
-                await store.save();
-                if (mounted) setState(() {});
-              },
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            L.t('ai_cost'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        FilledButton.tonal(onPressed: _save, child: Text(L.t('save'))),
       ],
     );
   }
