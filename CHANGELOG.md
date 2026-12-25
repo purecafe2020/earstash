@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.3 — simplification, dead entries removed (2026-12-25)
 
 - **Settings slimmed — nothing to configure**: the
   bring-your-own-key AI section is gone (endpoint / API key /
@@ -35,6 +35,7 @@
   are other platforms' public search and collect/jump.
   Previously synced YouTube subscriptions/playlists stay in
   your library; the old login flag is ignored and dropped.
+
 - **Network stays zero-config**: there is no in-app manual
   proxy setting to fill in — search, parsing and playback use
   your system / own network as-is, so on a suitable network
