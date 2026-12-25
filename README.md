@@ -70,7 +70,9 @@ for in Settings.
 
 Flutter (Android + Windows). `just_audio` + `audio_service`,
 `flutter_tts`, `http`/`xml`, JSON document store. No server of ours;
-data and login state stay on device.
+data and login state stay on device. There is no in-app manual
+proxy setting: search, parsing and playback use your system / own
+network as-is.
 
 ## License
 
