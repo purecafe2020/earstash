@@ -35,6 +35,12 @@
   are other platforms' public search and collect/jump.
   Previously synced YouTube subscriptions/playlists stay in
   your library; the old login flag is ignored and dropped.
+- **Network stays zero-config**: there is no in-app manual
+  proxy setting to fill in — search, parsing and playback use
+  your system / own network as-is, so on a suitable network
+  it just works on open. (The internal loopback forwarder
+  that supplies signed-CDN headers and paces pulling is
+  unchanged; it is not a proxy you configure.)
 
 ## 0.7.2 — login & signing fix (2026-12-23)
 
