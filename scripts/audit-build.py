@@ -395,6 +395,20 @@ check("slim: store drops orphan ai/interests keys",
       "'ai':" not in read("lib/core/store.dart")
       and "'interests'" not in read("lib/core/store.dart")
       and "'interests'" not in read("lib/core/sync.dart"))
+# 16. Sync-code QR + visible sync status (2026-12-28): QR is
+# generated offline (pure-Dart package:qr, no camera/scanner
+# permission, paste import stays); account-sync failures stay
+# on the card instead of the old success masking them.
+check("sync-qr: offline qr dep + dialog wired, paste import kept",
+      "qr: ^" in pubspec
+      and "'sync_qr_btn'" in home
+      and "'sync_import'" in home
+      and "qrImageFor" in read("lib/core/sync.dart")
+      and "CAMERA" not in manifest)
+check("sync-status: failure persisted and shown on card",
+      "'lastSyncError': lastSyncError" in read("lib/core/store.dart")
+      and "recordSyncFailure" in home
+      and "'sync_last_failed'" in home)
 failed = [r for r in results if not r[1]]
 print(f"\nAUDIT {'FAILED' if failed else 'PASSED'}: "
       f"{len(results) - len(failed)}/{len(results)} checks")

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:qr/qr.dart';
+
 import 'aggregate.dart';
 import 'hub.dart';
 import 'models.dart';
@@ -16,25 +18,51 @@ import 'store.dart';
 class SyncBundle {
   static const prefix = 'EAR1.';
 
-  static Map<String, dynamic> exportJson(Store s) => {
+  /// [compact] drops only re-fetchable/decorative data (feed
+  /// artwork/description/author, track artwork, recent list) so
+  /// the code can fit a scannable QR; subscriptions (feed URL +
+  /// title), playlists, collections, progress and settings all
+  /// stay, and import is the unchanged merge. Used only for the
+  /// QR when the full code is too dense, and labelled as such.
+  static Map<String, dynamic> exportJson(Store s,
+          {bool compact = false}) =>
+      {
         'v': 1,
         'exportedAt': DateTime.now().toIso8601String(),
         'subscriptions': [
           for (final sub in s.subscriptions)
-            {
-              'feedUrl': sub.feedUrl,
-              'title': sub.title,
-              'artwork': sub.artwork,
-              'description': sub.description,
-              'author': sub.author,
-              'language': sub.language,
-              'category': sub.category,
-            }
+            if (compact)
+              {'feedUrl': sub.feedUrl, 'title': sub.title}
+            else
+              {
+                'feedUrl': sub.feedUrl,
+                'title': sub.title,
+                'artwork': sub.artwork,
+                'description': sub.description,
+                'author': sub.author,
+                'language': sub.language,
+                'category': sub.category,
+              }
         ],
-        'playlists': s.playlists.map((e) => e.toJson()).toList(),
+        'playlists': [
+          for (final pl in s.playlists)
+            if (compact)
+              {
+                'id': pl.id,
+                'name': pl.name,
+                'tracks': [
+                  for (final t in pl.tracks)
+                    (t.toJson()..remove('artwork')),
+                ],
+              }
+            else
+              pl.toJson(),
+        ],
         'collections': s.collections.map((e) => e.toJson()).toList(),
         'progress': s.progress.map((k, v) => MapEntry(k, v.toJson())),
-        'recent': s.recent.map((e) => e.toJson()).toList(),
+        'recent': compact
+            ? const []
+            : s.recent.map((e) => e.toJson()).toList(),
         'themeMode': s.themeMode,
         'largeScreenMode': s.largeScreenMode,
         'language': s.language,
@@ -46,9 +74,54 @@ class SyncBundle {
         'overseasSearchSource': s.overseasSearchSource.name,
       };
 
-  static String encode(Store s) {
-    final raw = utf8.encode(jsonEncode(exportJson(s)));
+  static String encode(Store s, {bool compact = false}) {
+    final raw = utf8.encode(jsonEncode(exportJson(s, compact: compact)));
     return '$prefix${base64Url.encode(gzip.encode(raw))}';
+  }
+
+  /// Densest QR we will show: version 30 (137 modules). Denser
+  /// codes fit more bytes but a phone camera cannot reliably
+  /// read them off a screen, so beyond this we say so honestly
+  /// and point at copy/paste instead of showing a dead QR.
+  static const qrMaxTypeNumber = 30;
+
+  /// QR image for [code], or null when it is too long/dense to
+  /// scan. Offline, generated on-device (package:qr, pure Dart).
+  static QrImage? qrImageFor(String code) {
+    try {
+      final qr = QrCode(
+        payload: QrPayload.fromString(code),
+        errorCorrectLevel: QrErrorCorrectLevel.medium,
+      );
+      if (qr.typeNumber > qrMaxTypeNumber) return null;
+      return QrImage(qr);
+    } on InputTooLongException {
+      return null;
+    }
+  }
+
+  /// Best QR payload for this store: full code first, compact
+  /// code when the full one is unscannable, otherwise
+  /// [SyncQrPayload.image] is null and the UI must fall back to
+  /// copy/paste ([SyncQrPayload.fullCode] still feeds copy).
+  static SyncQrPayload qrPayload(Store s) {
+    final full = encode(s);
+    final fullImage = qrImageFor(full);
+    if (fullImage != null) {
+      return SyncQrPayload(
+          code: full, fullCode: full, image: fullImage, compact: false);
+    }
+    final compact = encode(s, compact: true);
+    final compactImage = qrImageFor(compact);
+    if (compactImage != null) {
+      return SyncQrPayload(
+          code: compact,
+          fullCode: full,
+          image: compactImage,
+          compact: true);
+    }
+    return SyncQrPayload(
+        code: full, fullCode: full, image: null, compact: false);
   }
 
   static Map<String, dynamic> decode(String code) {
@@ -150,4 +223,24 @@ class SyncBundle {
     // unknown keys are ignored, never applied.
     return {'subscriptions': subs, 'playlists': lists, 'collections': cols, 'progress': prog};
   }
+}
+
+/// Result of [SyncBundle.qrPayload]: the code to show/copy, its
+/// QR image (null = too long to scan, use copy/paste), and
+/// whether [code] is the labelled compact variant.
+class SyncQrPayload {
+  const SyncQrPayload({
+    required this.code,
+    required this.fullCode,
+    required this.image,
+    required this.compact,
+  });
+
+  /// Code encoded in the QR (compact variant when [compact]).
+  final String code;
+
+  /// Full code, always what the copy button copies.
+  final String fullCode;
+  final QrImage? image;
+  final bool compact;
 }

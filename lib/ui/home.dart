@@ -30,6 +30,7 @@ import 'catalog_page.dart';
 import 'pages.dart';
 import 'playlist_page.dart';
 import 'share_actions.dart';
+import 'sync_qr.dart';
 import 'player_page.dart';
 import 'search_page.dart';
 import 'search_source_dropdown.dart';
@@ -1833,6 +1834,12 @@ class _SyncSettings extends StatelessWidget {
               },
             ),
             OutlinedButton.icon(
+              icon: const Icon(Icons.qr_code_2_outlined),
+              label: Text(L.t('sync_qr_btn')),
+              onPressed: () =>
+                  showSyncQrDialog(context, SyncBundle.qrPayload(store)),
+            ),
+            OutlinedButton.icon(
               icon: const Icon(Icons.content_paste_outlined),
               label: Text(L.t('sync_import')),
               onPressed: () => _import(context),
@@ -1952,18 +1959,32 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
         ),
       ];
 
+  String _when(int ms) {
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.month}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
   String _status(_SyncPlatform p) {
+    if (_busy.contains(p.id)) return L.t('sync_running');
     if (!p.loggedIn()) {
       return '${L.t('sync_not_logged_in')} · ${L.t(p.descKey)}';
     }
     final ms = store.lastSyncMs[p.id] ?? 0;
     final summary = store.lastSyncSummary[p.id];
+    final errMs = store.lastSyncErrorMs[p.id] ?? 0;
+    final error = store.lastSyncError[p.id];
+    // A failure newer than the last success stays on the card
+    // (with the previous success under it), instead of the
+    // card silently showing the old success as if all is well.
+    if (error != null && errMs > ms) {
+      final failed =
+          '${L.t('sync_last_failed')} ${_when(errMs)} · $error';
+      if (ms == 0 || summary == null) return failed;
+      return '$failed\n${L.t('sync_last')} ${_when(ms)} · $summary';
+    }
     if (ms == 0 || summary == null) return L.t('sync_logged_in_never');
-    final t = DateTime.fromMillisecondsSinceEpoch(ms);
-    String two(int v) => v.toString().padLeft(2, '0');
-    final when =
-        '${t.month}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-    return '${L.t('sync_last')} $when · $summary';
+    return '${L.t('sync_last')} ${_when(ms)} · $summary';
   }
 
   Future<void> _tap(_SyncPlatform p) async {
@@ -1996,6 +2017,7 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
       // stale flag so the card offers Log in again instead of
       // looping on Sync -> NOT_SIGNED_IN forever.
       final expired = '$e'.contains('NOT_SIGNED_IN');
+      store.recordSyncFailure(p.id, e);
       if (expired) p.logout();
       if (report && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2071,6 +2093,7 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
     );
     if (!ok || !context.mounted) return false;
     store.setBiliLoginDone(true);
+    store.clearSyncFailure('bilibili');
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(L.t('login_saved'))));
     return true;
@@ -2086,6 +2109,7 @@ class _AccountSyncSectionState extends State<_AccountSyncSection> {
     );
     if (!ok || !context.mounted) return false;
     store.setXyzLoginDone(true);
+    store.clearSyncFailure('xiaoyuzhou');
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(L.t('login_saved'))));
     return true;
