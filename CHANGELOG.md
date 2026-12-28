@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Sync-code QR + visible sync status**: Settings phone-PC
+  sync can now show the sync code as a QR code, generated
+  offline on-device (pure-Dart `qr` package, no camera
+  permission, no account/server). Scan it with the other
+  device's camera, copy the text, and paste-import in
+  Earstash there — the paste entry stays. A large library
+  gets a labelled compact QR (subscriptions/playlists/
+  collections/progress kept; only artwork, descriptions and
+  recent plays left out); if even that is too dense to scan,
+  the app says so and points at copy/paste instead of
+  showing an unreadable QR. Bilibili/Xiaoyuzhou sync cards
+  now also keep the last failure (time + error) on the card
+  until the next success, instead of still showing the old
+  success after a failed sync.
+
 - **Stability audit**: CI now gates packaging on
   `flutter analyze` + full test suite; README download
   version updated to v0.7.3.

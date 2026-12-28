@@ -46,6 +46,7 @@ dependencies:
   just_audio_windows: ^0.2.4
   url_launcher: ^6.3.3
   webview_windows: ^0.4.0
+  qr: ^4.0.1
 
 dev_dependencies:
   flutter_test:

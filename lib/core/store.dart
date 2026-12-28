@@ -56,11 +56,32 @@ class Store extends ChangeNotifier {
   // sync cards in Settings so state survives restarts.
   Map<String, String> lastSyncSummary = {};
   Map<String, int> lastSyncMs = {};
+  // Last failure per platform (short error + epoch ms), so a
+  // failed sync stays visible on the card after the snackbar
+  // is gone instead of the card still showing the old success.
+  Map<String, String> lastSyncError = {};
+  Map<String, int> lastSyncErrorMs = {};
 
   void recordSync(String platform, String summary) {
     lastSyncSummary[platform] = summary;
     lastSyncMs[platform] = DateTime.now().millisecondsSinceEpoch;
+    lastSyncError.remove(platform);
+    lastSyncErrorMs.remove(platform);
     save();
+  }
+
+  void recordSyncFailure(String platform, Object error) {
+    var text = '$error'.trim();
+    if (text.length > 120) text = '${text.substring(0, 120)}…';
+    lastSyncError[platform] = text;
+    lastSyncErrorMs[platform] = DateTime.now().millisecondsSinceEpoch;
+    save();
+  }
+
+  void clearSyncFailure(String platform) {
+    final hadError = lastSyncError.remove(platform) != null;
+    final hadMs = lastSyncErrorMs.remove(platform) != null;
+    if (hadError || hadMs) save();
   }
   // Recent aggregate-search keywords under one key ('all'),
   // newest first. Legacy bili|yt|want lists are merged on load.
@@ -199,8 +220,18 @@ class Store extends ChangeNotifier {
         }
         // YouTube account sync was removed; drop its orphan
         // last-sync record from older store files.
+        if (j['lastSyncError'] is Map) {
+          lastSyncError = (j['lastSyncError'] as Map)
+              .map((k, v) => MapEntry(k.toString(), v.toString()));
+        }
+        if (j['lastSyncErrorMs'] is Map) {
+          lastSyncErrorMs = (j['lastSyncErrorMs'] as Map).map(
+              (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0));
+        }
         lastSyncSummary.remove('youtube');
         lastSyncMs.remove('youtube');
+        lastSyncError.remove('youtube');
+        lastSyncErrorMs.remove('youtube');
         searchHistory = ((j['searchHistory'] as Map?) ?? {}).map(
           (k, v) => MapEntry(
             k.toString(),
@@ -340,6 +371,8 @@ class Store extends ChangeNotifier {
       'xyzLoginDone': xyzLoginDone,
       'lastSyncSummary': lastSyncSummary,
       'lastSyncMs': lastSyncMs,
+      'lastSyncError': lastSyncError,
+      'lastSyncErrorMs': lastSyncErrorMs,
       'searchHistory': searchHistory,
       'regionMode': regionMode.name,
       'domesticSearchSource': domesticSearchSource.name,
