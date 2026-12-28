@@ -32,6 +32,8 @@ void main() {
   });
 
   test('qingting signed expiry + needsRefresh', () {
+    // Expiry is a UTC instant; use UTC clocks here. Local-naive times
+    // passed on UTC CI but failed east of UTC (2026-12-28 Windows CST).
     final exp = Rss.signedExpiry(
       'https://vohwod-client-sign.qtfm.cn/m4a/a.m4a?auth_key=6b2dd26c-297234-0-abc',
     );
@@ -47,16 +49,16 @@ void main() {
     // Fresh fetch, expiry days away: no refresh.
     expect(
       Rss.needsRefresh(
-        mk(DateTime(2026, 12, 18, 10), signed),
-        now: DateTime(2026, 12, 18, 11),
+        mk(DateTime.utc(2026, 12, 18, 10), signed),
+        now: DateTime.utc(2026, 12, 18, 11),
       ),
       isFalse,
     );
     // After expiry: refresh even if fetched recently.
     expect(
       Rss.needsRefresh(
-        mk(DateTime(2026, 12, 25, 2), signed),
-        now: DateTime(2026, 12, 25, 3),
+        mk(DateTime.utc(2026, 12, 25, 2), signed),
+        now: DateTime.utc(2026, 12, 25, 3),
       ),
       isTrue,
     );
@@ -65,8 +67,8 @@ void main() {
     // Old fetch: refresh.
     expect(
       Rss.needsRefresh(
-        mk(DateTime(2026, 12, 16), 'https://x/a.mp3'),
-        now: DateTime(2026, 12, 18),
+        mk(DateTime.utc(2026, 12, 16), 'https://x/a.mp3'),
+        now: DateTime.utc(2026, 12, 18),
       ),
       isTrue,
     );
