@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.4 — sync-code QR + visible sync status (2026-12-28)
 
 - **Sync-code QR + visible sync status**: Settings phone-PC
   sync can now show the sync code as a QR code, generated
