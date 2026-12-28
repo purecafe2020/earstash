@@ -58,6 +58,12 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
+      # 审计门禁：analyze+全量测试不过不打包（2026-12-28 审计补齐）。
+      - name: Analyze and test
+        run: |
+          flutter analyze
+          flutter test
+
       - name: Build Windows app
         shell: pwsh
         run: |
