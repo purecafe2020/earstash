@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Stability audit**: CI now gates packaging on
+  `flutter analyze` + full test suite; README download
+  version updated to v0.7.3.
+
 ## 0.7.3 — simplification, dead entries removed (2026-12-25)
 
 - **Settings slimmed — nothing to configure**: the

@@ -7,12 +7,12 @@ listening: curated domestic + overseas podcast RSS, your own account
 sync (Bilibili / Xiaoyuzhou), link parsing, playlists you
 build and share — screen-off, one queue, one progress.
 
-## Download (v0.7.1)
+## Download (v0.7.3)
 
 - Android APK / Windows zip:
-  https://github.com/purecafe2020/earstash/releases/tag/v0.7.1
+  https://github.com/purecafe2020/earstash/releases/tag/v0.7.3
 
-## What it does (0.7.1)
+## What it does (0.7.3)
 
 - **Curated catalog**: verified zh/en podcast feeds (news, tech,
   business, interview, culture, comedy, health, games, English
